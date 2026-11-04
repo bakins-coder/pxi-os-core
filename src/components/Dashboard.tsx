@@ -211,14 +211,14 @@ export const Dashboard = () => {
     if (!user) return false;
     if (user.isSuperAdmin) return true;
     const role = user.role as string;
-    const authorizedRoles = [Role.SUPER_ADMIN, Role.ADMIN, Role.CEO, Role.CHAIRMAN, Role.FINANCE, Role.FINANCE_OFFICER, 'Finance Manager', 'Operations Manager'];
+    const authorizedRoles = [Role.SUPER_ADMIN, Role.ADMIN, Role.CEO, Role.CHAIRMAN, Role.FINANCE, Role.FINANCE_OFFICER, 'Finance Manager', 'Operations Manager', Role.FINANCE_AND_BIZ_DEV_MANAGER];
     return authorizedRoles.includes(role as Role) || user.permissionTags?.includes('access:finance_all');
   }, [user]);
 
   const isOpsFinAuthorized = useMemo(() => {
     if (isFinancialAuthorized) return true;
     const role = user?.role as string;
-    return role === Role.BANQUET_MANAGER || role === Role.EVENT_COORDINATOR || role === Role.EVENT_MANAGER;
+    return role === Role.BANQUET_MANAGER || role === Role.EVENT_COORDINATOR || role === Role.EVENT_MANAGER || role === Role.FINANCE_AND_BIZ_DEV_MANAGER;
   }, [user, isFinancialAuthorized]);
 
   const handleOpenAssistant = () => window.dispatchEvent(new CustomEvent('open-assistant'));
@@ -251,10 +251,38 @@ export const Dashboard = () => {
       {isFinancialAuthorized && (
         <div className="col-span-12 grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-3">
           {[
-            { label: isFoundation ? 'Grants & Endowments' : 'Total Revenue (MTD)', value: formatCurrency(dataState.financial.mtdRevenue), icon: TrendingUp, color: 'text-indigo-600', bg: 'bg-indigo-50', trend: 'MTD' },
-            { label: isFoundation ? 'Reserved Grants' : 'Cash at Hand', value: formatCurrency(dataState.financial.cash), icon: Activity, color: 'text-emerald-600', bg: 'bg-emerald-50', trend: 'Healthy' },
-            { label: isFoundation ? 'Allocations' : 'Total Receivables (MTD)', value: formatCurrency(dataState.financial.mtdReceivables), icon: Receipt, color: 'text-amber-600', bg: 'bg-amber-50', trend: 'Action Needed' },
-            { label: isFoundation ? 'Program Surplus' : 'Net Profit Margin', value: `${calculateNetProfitMargin()}%`, icon: TrendingUp, color: 'text-purple-600', bg: 'bg-purple-50', trend: 'Real-time' },
+            { 
+              label: isFoundation ? 'Grants & Endowments' : (dataState.financial.mtdRevenue > 0 ? 'Total Revenue (MTD)' : 'Total Revenue (All-Time)'), 
+              value: formatCurrency(dataState.financial.mtdRevenue > 0 ? dataState.financial.mtdRevenue : dataState.financial.revenue), 
+              icon: TrendingUp, 
+              color: 'text-indigo-600', 
+              bg: 'bg-indigo-50', 
+              trend: dataState.financial.mtdRevenue > 0 ? 'MTD' : 'All-Time' 
+            },
+            { 
+              label: isFoundation ? 'Reserved Grants' : 'Cash at Hand', 
+              value: formatCurrency(dataState.financial.cash), 
+              icon: Activity, 
+              color: 'text-emerald-600', 
+              bg: 'bg-emerald-50', 
+              trend: dataState.financial.cash > 0 ? 'Healthy' : 'Zero Balance' 
+            },
+            { 
+              label: isFoundation ? 'Allocations' : (dataState.financial.mtdReceivables > 0 ? 'Total Receivables (MTD)' : 'Total Receivables (Owing)'), 
+              value: formatCurrency(dataState.financial.mtdReceivables > 0 ? dataState.financial.mtdReceivables : dataState.financial.receivables), 
+              icon: Receipt, 
+              color: 'text-amber-600', 
+              bg: 'bg-amber-50', 
+              trend: 'Action Needed' 
+            },
+            { 
+              label: isFoundation ? 'Program Surplus' : 'Net Profit Margin', 
+              value: `${calculateNetProfitMargin()}%`, 
+              icon: TrendingUp, 
+              color: 'text-purple-600', 
+              bg: 'bg-purple-50', 
+              trend: 'Real-time' 
+            },
           ].map((kpi, idx) => (
             <div key={idx} className="bg-white p-2.5 md:p-3 rounded-xl md:rounded-[1.25rem] border-0 shadow-[0_6px_20px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_30px_rgba(0,0,0,0.08)] flex flex-col justify-between items-center text-center hover:scale-[1.02] transition-all h-[68px] md:h-[76px] relative overflow-hidden group">
               <div className="flex items-center justify-between w-full relative z-10 shrink-0">

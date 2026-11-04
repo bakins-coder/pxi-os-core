@@ -29,7 +29,8 @@ export enum Role {
   FINANCE_OFFICER = 'Finance Officer',
   CHAIRMAN = 'Chairman',
   CATERING_OPERATIONS_MANAGER = 'Catering Operations Manager',
-  KITCHEN_OPERATIONS_SUPERVISOR = 'Kitchen Operations Supervisor'
+  KITCHEN_OPERATIONS_SUPERVISOR = 'Kitchen Operations Supervisor',
+  FINANCE_AND_BIZ_DEV_MANAGER = 'Finance & Business Development Manager'
 }
 export type IndustryType = 'Retail' | 'Catering' | 'Bakery' | 'Aviation' | 'General' | 'Sports Foundation' | 'Property Development';
 
