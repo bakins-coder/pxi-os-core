@@ -1,3 +1,5 @@
+import { CHRISTMAS_CUISINE_PRODUCTS } from './christmasMenu';
+
 export interface CuisineProduct {
     name: string;
     price: number;
@@ -6,7 +8,7 @@ export interface CuisineProduct {
     unit?: string;
 }
 
-export const PREDEFINED_CUISINE_PRODUCTS: CuisineProduct[] = [
+const STANDARD_CUISINE_PRODUCTS: CuisineProduct[] = [
     // NIGERIAN CUISINE
     { name: 'Smokey Party Jollof Rice (Bulk)', price: 45000, category: 'Nigerian Cuisine', minPortions: 1, unit: 'Cooler (S)' },
     { name: 'Special Fried Rice', price: 50000, category: 'Nigerian Cuisine', minPortions: 1, unit: 'Cooler (S)' },
@@ -28,4 +30,9 @@ export const PREDEFINED_CUISINE_PRODUCTS: CuisineProduct[] = [
     { name: 'Creamy Coleslaw (Bulk)', price: 12000, category: 'Sides', minPortions: 1, unit: 'Medium Bowl' },
     { name: 'Moin Moin (Leaf Wrapped)', price: 1200, category: 'Sides', minPortions: 15, unit: 'Pieces' },
     { name: 'Green Salad with Dressing', price: 15000, category: 'Sides', minPortions: 1, unit: 'Large Bowl' }
+];
+
+export const PREDEFINED_CUISINE_PRODUCTS: CuisineProduct[] = [
+    ...CHRISTMAS_CUISINE_PRODUCTS,
+    ...STANDARD_CUISINE_PRODUCTS
 ];

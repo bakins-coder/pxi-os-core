@@ -15,6 +15,8 @@ import { CustomerStatementModal } from './CustomerStatementModal';
 import { getCFOAdvice, suggestCOAForTransaction, generateAIResponse, parseFinancialDocument } from '../services/ai';
 import { getRunwayMonths, getNetBurnRate, NAIRA_SYMBOL } from '../utils/finance';
 import { FinancialReports } from './FinancialReports';
+import { PREDEFINED_CUISINE_PRODUCTS } from '../data/cuisineProducts';
+import { PREDEFINED_BAKERY_PRODUCTS } from '../data/bakeryProducts';
 
 const ManualEntryModal = ({ isOpen, onClose, onAdd }: { isOpen: boolean, onClose: () => void, onAdd: (e: Partial<BookkeepingEntry>) => void }) => {
    const { chartOfAccounts: coa } = useDataStore();
@@ -197,9 +199,10 @@ export const ManualInvoiceModal = ({ isOpen, onClose, type = 'Sales', orderType 
    // Invoice State
    const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
    const [dueDate, setDueDate] = useState(new Date().toISOString().split('T')[0]);
-   const [lines, setLines] = useState<{ id: string, description: string, quantity: number, price: number, manualPrice: number | undefined }[]>([
-      { id: `line-${Date.now()}`, description: '', quantity: 1, price: 0, manualPrice: undefined }
+   const [lines, setLines] = useState<{ id: string, description: string, quantity: number, price: number, discount: number }[]>([
+      { id: `line-${Date.now()}`, description: '', quantity: 1, price: 0, discount: 0 }
    ]);
+   const [orderDiscount, setOrderDiscount] = useState<number>(0);
    const [notes, setNotes] = useState('');
 
    useEffect(() => {
@@ -209,13 +212,29 @@ export const ManualInvoiceModal = ({ isOpen, onClose, type = 'Sales', orderType 
          setSelectedContact(null);
          setIsNewCustomer(false);
          setNewCustomerDetails({ name: '', email: '', phone: '', address: '' });
-         setLines([{ id: `line-${Date.now()}`, description: '', quantity: 1, price: 0, manualPrice: undefined }]);
+         setLines([{ id: `line-${Date.now()}`, description: '', quantity: 1, price: 0, discount: 0 }]);
+         setOrderDiscount(0);
          setNotes('');
       }
    }, [isOpen]);
 
    const filteredContacts = contacts.filter(c => (c.name || '').toLowerCase().includes((searchTerm || '').toLowerCase()));
-   const productInventory = type === 'Sales' ? inventory.filter(i => i.type === 'product') : inventory.filter(i => i.type === 'ingredient' || i.type === 'asset' || i.type === 'rental');
+   const productInventory = React.useMemo(() => {
+      const base = type === 'Sales'
+         ? inventory.filter(i => i.type === 'product')
+         : inventory.filter(i => i.type === 'ingredient' || i.type === 'asset' || i.type === 'rental');
+      if (type !== 'Sales') return base;
+      const seen = new Set(base.map(i => (i.name || '').toLowerCase().trim()));
+      const predefined = [...PREDEFINED_CUISINE_PRODUCTS, ...PREDEFINED_BAKERY_PRODUCTS]
+         .filter(p => !seen.has(p.name.toLowerCase().trim()))
+         .map((p, idx) => ({
+            id: `predef-${idx}-${p.name}`,
+            name: p.name,
+            category: p.category,
+            priceCents: Math.round(p.price * 100)
+         }));
+      return [...predefined, ...base];
+   }, [inventory, type]);
 
    const handleSelectContact = (contact: Contact) => {
       setSelectedContact(contact);
@@ -230,7 +249,7 @@ export const ManualInvoiceModal = ({ isOpen, onClose, type = 'Sales', orderType 
    };
 
    const addLine = () => {
-      setLines(prev => [...prev, { id: `line-${Date.now()}`, description: '', quantity: 1, price: 0, manualPrice: undefined }]);
+      setLines(prev => [...prev, { id: `line-${Date.now()}`, description: '', quantity: 1, price: 0, discount: 0 }]);
    };
 
    const removeLine = (id: string) => {
@@ -261,6 +280,7 @@ export const ManualInvoiceModal = ({ isOpen, onClose, type = 'Sales', orderType 
 
    const handleSubmit = async () => {
       let contactId = selectedContact?.id;
+      const resolvedCustomerName = isNewCustomer ? newCustomerDetails.name : (selectedContact?.name || searchTerm || 'Valued Customer');
 
       if (isNewCustomer) {
          if (!newCustomerDetails.name) return alert(`${type === 'Sales' ? 'Customer' : 'Vendor'} Name is required`);
@@ -278,14 +298,24 @@ export const ManualInvoiceModal = ({ isOpen, onClose, type = 'Sales', orderType 
          return alert(`Please select a ${type === 'Sales' ? 'customer' : 'vendor'} or create a new one`);
       }
 
-      const subtotalCents = lines.reduce((sum, l) => {
-         const effectivePrice = l.manualPrice !== undefined ? l.manualPrice : (l.price || 0);
-         return sum + ((l.quantity || 0) * effectivePrice * 100);
+      const standardSubtotalCents = lines.reduce((sum, l) => sum + Math.round((l.quantity || 0) * (l.price || 0) * 100), 0);
+      const rawEffectiveSubtotalCents = lines.reduce((sum, l) => {
+         const gross = Math.round((l.quantity || 0) * (l.price || 0) * 100);
+         const lineDisc = Math.max(0, Math.round((l.discount || 0) * 100));
+         return sum + Math.max(0, gross - lineDisc);
       }, 0);
+      const orderDiscountCents = Math.max(0, Math.round((orderDiscount || 0) * 100));
+      const subtotalCents = Math.max(0, rawEffectiveSubtotalCents - orderDiscountCents);
+
       const isCuisine = orderType === 'Cuisine';
+      const standardSC = isCuisine ? 0 : Math.round(standardSubtotalCents * 0.15);
+      const standardVAT = isCuisine ? 0 : Math.round((standardSubtotalCents + standardSC) * 0.075);
+      const standardTotalCents = standardSubtotalCents + standardSC + standardVAT;
+
       const serviceChargeCents = isCuisine ? 0 : Math.round(subtotalCents * 0.15);
       const vatCents = isCuisine ? 0 : Math.round((subtotalCents + serviceChargeCents) * 0.075);
       const totalCents = subtotalCents + serviceChargeCents + vatCents;
+      const discountCents = Math.max(0, standardTotalCents - totalCents);
 
       if (!user?.companyId) {
          return alert("User company ID is missing. Please reload or contact support.");
@@ -296,19 +326,32 @@ export const ManualInvoiceModal = ({ isOpen, onClose, type = 'Sales', orderType 
          number: `${Math.floor(Math.random() * 10000)}`, // Simple random number for now
          companyId: user.companyId,
          contactId: contactId!,
+         customerName: resolvedCustomerName,
+         category: isCuisine ? 'Cuisine' : (orderType || 'Sales'),
          date: date,
          dueDate: dueDate || date,
          status: InvoiceStatus.UNPAID,
          type: type,
-         lines: lines.map(l => ({
-            id: l.id,
-            description: l.description,
-            quantity: l.quantity || 0,
-            unitPriceCents: (l.price || 0) * 100,
-            manualPriceCents: l.manualPrice !== undefined ? l.manualPrice * 100 : undefined
-         })),
+         lines: lines.map(l => {
+            const qty = Math.max(1, l.quantity || 0);
+            const unitPriceCents = Math.round((l.price || 0) * 100);
+            const lineDiscCents = Math.max(0, Math.round((l.discount || 0) * 100));
+            const manualPriceCents = lineDiscCents > 0
+               ? Math.max(0, Math.round((unitPriceCents * qty - lineDiscCents) / qty))
+               : undefined;
+            return {
+               id: l.id,
+               description: l.description,
+               quantity: l.quantity || 0,
+               unitPriceCents,
+               ...(lineDiscCents > 0 ? { discountCents: lineDiscCents, manualPriceCents } : {})
+            };
+         }),
          totalCents: totalCents || 0,
          subtotalCents,
+         standardTotalCents,
+         discountCents,
+         ...(orderDiscountCents > 0 ? { orderDiscountCents } : {}),
          serviceChargeCents,
          vatCents,
          paidAmountCents: 0
@@ -321,18 +364,19 @@ export const ManualInvoiceModal = ({ isOpen, onClose, type = 'Sales', orderType 
 
    if (!isOpen) return null;
 
-   const subtotalPreview = lines.reduce((sum, l) => {
-      const effectivePrice = l.manualPrice !== undefined ? l.manualPrice : (l.price || 0);
-      return sum + (l.quantity * effectivePrice);
+   const rawEffectivePreview = lines.reduce((sum, l) => {
+      const gross = (l.quantity || 0) * (l.price || 0);
+      return sum + Math.max(0, gross - (l.discount || 0));
    }, 0);
-   const standardSubtotal = lines.reduce((sum, l) => sum + (l.quantity * (l.price || 0)), 0);
+   const subtotalPreview = Math.max(0, rawEffectivePreview - (orderDiscount || 0));
+   const standardSubtotal = lines.reduce((sum, l) => sum + ((l.quantity || 0) * (l.price || 0)), 0);
 
    const isCuisine = orderType === 'Cuisine';
    const scPreview = isCuisine ? 0 : subtotalPreview * 0.15;
    const vatPreview = isCuisine ? 0 : (subtotalPreview + scPreview) * 0.075;
    const totalAmount = subtotalPreview + scPreview + vatPreview;
 
-   const standardTotal = isCuisine ? standardSubtotal : (standardSubtotal * 1.15 * 1.075); // Approx
+   const standardTotal = isCuisine ? standardSubtotal : (standardSubtotal * 1.15 * 1.075);
    const discount = Math.max(0, standardTotal - totalAmount);
    const hasDiscount = discount > 0;
 
@@ -465,15 +509,16 @@ export const ManualInvoiceModal = ({ isOpen, onClose, type = 'Sales', orderType 
                                     />
                                  </div>
                                  <div className="relative">
-                                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-orange-400 text-[10px] font-bold">{NAIRA_SYMBOL}</span>
+                                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-orange-400 text-[10px] font-bold">-{NAIRA_SYMBOL}</span>
                                     <input
                                        type="number"
-                                       className="w-full pl-5 pr-2 py-1.5 bg-orange-50/50 border border-orange-200 rounded-lg text-xs font-bold outline-none focus:border-orange-500 text-right text-orange-600 placeholder:text-orange-300"
+                                       className="w-full pl-6 pr-2 py-1.5 bg-orange-50/50 border border-orange-200 rounded-lg text-xs font-bold outline-none focus:border-orange-500 text-right text-orange-600 placeholder:text-orange-300"
                                        placeholder="Discount"
-                                       value={line.manualPrice !== undefined ? line.manualPrice : ''}
+                                       title="Discount amount (₦ off this line)"
+                                       value={line.discount ? line.discount : ''}
                                        onChange={e => {
                                           const val = parseFloat(e.target.value);
-                                          updateLine(line.id, 'manualPrice', isNaN(val) ? undefined : val);
+                                          updateLine(line.id, 'discount', isNaN(val) ? 0 : Math.max(0, val));
                                        }}
                                     />
                                  </div>
@@ -485,8 +530,21 @@ export const ManualInvoiceModal = ({ isOpen, onClose, type = 'Sales', orderType 
                   </div>
                </div>
 
-               {/* Totals Banner */}
-               <div className="flex justify-end pt-1">
+               {/* Order-Level Discount + Totals Banner */}
+               <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 pt-1">
+                  <div className="flex items-center gap-2 bg-orange-50/70 border border-orange-200 px-3 py-2 rounded-xl">
+                     <label className="text-[10px] font-black uppercase tracking-widest text-orange-600 whitespace-nowrap">Order Discount</label>
+                     <div className="relative flex-1 sm:w-32">
+                        <span className="absolute left-2 top-1/2 -translate-y-1/2 text-orange-400 text-xs font-bold">-{NAIRA_SYMBOL}</span>
+                        <input
+                           type="number"
+                           className="w-full pl-6 pr-2 py-1 bg-white border border-orange-200 rounded-lg text-xs font-bold text-right text-orange-700 outline-none focus:border-orange-500"
+                           placeholder="0"
+                           value={orderDiscount || ''}
+                           onChange={e => setOrderDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
+                        />
+                     </div>
+                  </div>
                   <div className="bg-slate-900 text-white px-4 py-3 rounded-xl w-full sm:w-auto sm:min-w-[260px] shadow-lg">
                      <div className="flex justify-between items-center gap-4">
                         <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Amount</span>

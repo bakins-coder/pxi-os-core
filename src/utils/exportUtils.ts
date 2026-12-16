@@ -54,30 +54,67 @@ export const calculateInvoiceTotals = (invoice: Invoice, settings: any = {}) => 
 
     const hasSections = invoice.lines?.some(l => l.description?.startsWith('[SECTION] ')) || false;
 
-    // Effective Subtotal
-    const effectiveSubtotalCents = (invoice.lines || []).reduce((acc, l) => {
+    const getLineEffectiveAmountCents = (l: any) => {
+        const gross = (l.quantity || 0) * (l.unitPriceCents || 0);
+        if (l.manualPriceCents !== undefined && l.manualPriceCents !== null) {
+            return (l.quantity || 0) * l.manualPriceCents;
+        }
+        if (l.discountCents && l.discountCents > 0) {
+            return Math.max(0, gross - l.discountCents);
+        }
+        return gross;
+    };
+
+    // Standard (Pre-Discount) Subtotal
+    const standardSubtotalCents = (invoice.lines || []).reduce((acc, l) => {
         if (hasSections && !l.description?.startsWith('[SECTION] ')) return acc;
-        const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null) ? l.manualPriceCents : l.unitPriceCents;
-        return acc + (l.quantity * price);
+        return acc + ((l.quantity || 0) * (l.unitPriceCents || 0));
     }, 0);
 
-    const subtotalCents = invoice.subtotalCents !== undefined ? invoice.subtotalCents : effectiveSubtotalCents;
+    const standardTaxableSubtotalCents = (invoice.lines || []).reduce((acc, l) => {
+        if (hasSections && !l.description?.startsWith('[SECTION] ')) return acc;
+        if (isExcludedFromTax(l.description)) return acc;
+        return acc + ((l.quantity || 0) * (l.unitPriceCents || 0));
+    }, 0);
+
+    const standardSC = isCuisine ? 0 : Math.round(standardTaxableSubtotalCents * taxFeatures.serviceChargeRate);
+    const standardVAT = isCuisine ? 0 : Math.round((standardTaxableSubtotalCents + standardSC) * taxFeatures.vatRate);
+    const standardTotalCents = invoice.standardTotalCents && invoice.standardTotalCents > 0
+        ? invoice.standardTotalCents
+        : (standardSubtotalCents + standardSC + standardVAT);
+
+    // Effective Subtotal (after line-level discounts & optional order-level discount)
+    const rawEffectiveSubtotalCents = (invoice.lines || []).reduce((acc, l) => {
+        if (hasSections && !l.description?.startsWith('[SECTION] ')) return acc;
+        return acc + getLineEffectiveAmountCents(l);
+    }, 0);
+
+    const orderDiscountCents = Math.max(0, invoice.orderDiscountCents || 0);
+    const effectiveSubtotalCents = Math.max(0, rawEffectiveSubtotalCents - orderDiscountCents);
+
+    const hasLineLevelDiscount = (invoice.lines || []).some(
+        l => (l.manualPriceCents !== undefined && l.manualPriceCents !== null && l.manualPriceCents !== l.unitPriceCents) || ((l.discountCents || 0) > 0)
+    );
+
+    const subtotalCents = (invoice.lines && invoice.lines.length > 0 && (hasLineLevelDiscount || orderDiscountCents > 0))
+        ? effectiveSubtotalCents
+        : (invoice.subtotalCents !== undefined ? invoice.subtotalCents : effectiveSubtotalCents);
 
     // Effective Taxable Subtotal
-    const effectiveTaxableSubtotalCents = invoice.taxableSubtotalCents !== undefined
-        ? invoice.taxableSubtotalCents
-        : (invoice.lines || []).reduce((acc, l) => {
-            if (hasSections && !l.description?.startsWith('[SECTION] ')) return acc;
-            if (isExcludedFromTax(l.description)) return acc;
-            const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null) ? l.manualPriceCents : l.unitPriceCents;
-            return acc + (l.quantity * price);
-        }, 0);
+    const rawEffectiveTaxableCents = (invoice.lines || []).reduce((acc, l) => {
+        if (hasSections && !l.description?.startsWith('[SECTION] ')) return acc;
+        if (isExcludedFromTax(l.description)) return acc;
+        return acc + getLineEffectiveAmountCents(l);
+    }, 0);
+    const effectiveTaxableSubtotalCents = (invoice.lines && invoice.lines.length > 0 && (hasLineLevelDiscount || orderDiscountCents > 0))
+        ? Math.max(0, rawEffectiveTaxableCents - orderDiscountCents)
+        : (invoice.taxableSubtotalCents !== undefined ? invoice.taxableSubtotalCents : Math.max(0, rawEffectiveTaxableCents - orderDiscountCents));
 
     // Service Charge Cents
     let serviceChargeCents: number;
     if (invoice.manualServiceChargeCents !== undefined) {
         serviceChargeCents = invoice.manualServiceChargeCents;
-    } else if (invoice.serviceChargeCents !== undefined && (invoice.serviceChargeCents > 0 || isCuisine)) {
+    } else if (invoice.serviceChargeCents !== undefined && (invoice.serviceChargeCents > 0 || isCuisine) && !hasLineLevelDiscount && orderDiscountCents === 0) {
         serviceChargeCents = invoice.serviceChargeCents;
     } else if (isCuisine) {
         serviceChargeCents = 0;
@@ -89,7 +126,7 @@ export const calculateInvoiceTotals = (invoice: Invoice, settings: any = {}) => 
     let vatCents: number;
     if (invoice.manualVatCents !== undefined) {
         vatCents = invoice.manualVatCents;
-    } else if (invoice.vatCents !== undefined && (invoice.vatCents > 0 || isCuisine)) {
+    } else if (invoice.vatCents !== undefined && (invoice.vatCents > 0 || isCuisine) && !hasLineLevelDiscount && orderDiscountCents === 0) {
         vatCents = invoice.vatCents;
     } else if (isCuisine) {
         vatCents = 0;
@@ -98,25 +135,45 @@ export const calculateInvoiceTotals = (invoice: Invoice, settings: any = {}) => 
     }
 
     // Delivery Cents
-    let deliveryCents = invoice.manualDeliveryCents !== undefined
+    const lineDeliveryCents = (invoice.lines || []).reduce((acc, l) => {
+        if (isExcludedFromTax(l.description)) {
+            return acc + getLineEffectiveAmountCents(l);
+        }
+        return acc;
+    }, 0);
+    const deliveryCents = invoice.manualDeliveryCents !== undefined
         ? invoice.manualDeliveryCents
-        : (invoice.fulfillmentType === 'pickup' ? 0 : 0);
+        : (invoice.fulfillmentType === 'pickup' ? 0 : lineDeliveryCents);
 
     // Total Cents
+    const subtotalNonDelivery = Math.max(0, subtotalCents - lineDeliveryCents);
+    const computedTotalCents = subtotalNonDelivery + deliveryCents + serviceChargeCents + vatCents;
+
     let totalCents: number;
-    if (invoice.manualSetPriceCents !== undefined) {
+    if (invoice.manualSetPriceCents !== undefined && invoice.manualSetPriceCents !== null) {
         totalCents = invoice.manualSetPriceCents;
-    } else if (invoice.totalCents !== undefined && (invoice.totalCents > subtotalCents || isCuisine)) {
+    } else if (hasLineLevelDiscount || orderDiscountCents > 0) {
+        totalCents = computedTotalCents;
+    } else if (invoice.totalCents !== undefined && invoice.totalCents > 0 && (invoice.totalCents >= subtotalCents || isCuisine || (invoice.discountCents || 0) > 0)) {
         totalCents = invoice.totalCents;
     } else {
-        totalCents = subtotalCents + deliveryCents + serviceChargeCents + vatCents;
+        totalCents = computedTotalCents;
     }
+
+    const computedDiscountCents = Math.max(0, standardTotalCents - totalCents);
+    const discountCents = (invoice.discountCents !== undefined && invoice.discountCents > 0 && computedDiscountCents === 0)
+        ? invoice.discountCents
+        : computedDiscountCents;
 
     const paidAmountCents = invoice.paidAmountCents || 0;
     const balanceDueCents = totalCents - paidAmountCents;
 
     return {
         subtotalCents,
+        standardSubtotalCents,
+        standardTotalCents,
+        discountCents,
+        deliveryCents,
         taxableSubtotalCents: effectiveTaxableSubtotalCents,
         serviceChargeCents,
         vatCents,
@@ -191,9 +248,16 @@ export const generateInvoicePDF = async (
         : rawOrgName;
 
     const isProforma = invoice.status === InvoiceStatus.PROFORMA;
+    const PAGE_WIDTH = 210;
+    const MARGIN_X = 15;
+    const CONTENT_WIDTH = PAGE_WIDTH - (MARGIN_X * 2); // 180mm
+    const RIGHT_X = PAGE_WIDTH - MARGIN_X; // 195mm
+    const FOOTER_Y = 285;
+    const FOOTER_HEIGHT = 12;
+    const SAFE_BOTTOM_Y = FOOTER_Y - 7; // 278mm - guaranteed clearance above footer
 
     // ---------------------------------------------------------
-    // 1. Header & Brand Bar
+    // 1. Header & Brand Bar (Compact for clean single-page fit)
     // ---------------------------------------------------------
 
     // Logo Logic: Try settings.logo first
@@ -202,10 +266,9 @@ export const generateInvoicePDF = async (
     // Logo (Left)
     if (logoData) {
         try {
-            // Calculate aspect ratio to avoid squashing
             const imgProps = doc.getImageProperties(logoData);
-            const maxWidth = 50;
-            const maxHeight = 25;
+            const maxWidth = 42;
+            const maxHeight = 18;
             let imgWidth = maxWidth;
             let imgHeight = (imgProps.height * imgWidth) / imgProps.width;
 
@@ -214,167 +277,222 @@ export const generateInvoicePDF = async (
                 imgWidth = (imgProps.width * imgHeight) / imgProps.height;
             }
 
-            doc.addImage(logoData, 'PNG', 15, 18, imgWidth, imgHeight);
+            doc.addImage(logoData, 'PNG', MARGIN_X, 11, imgWidth, imgHeight);
         } catch (e) {
             console.error("Error adding logo to PDF", e);
-            doc.setFontSize(24);
+            doc.setFontSize(18);
             doc.setFont('helvetica', 'bold');
             doc.setTextColor(brandColor);
-            doc.text(orgName.split(' ')[0], 15, 30);
+            doc.text(orgName.split(' ')[0], MARGIN_X, 23);
         }
     } else {
-        doc.setFontSize(24);
+        doc.setFontSize(18);
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(brandColor);
-        doc.text(orgName.split(' ')[0], 15, 30);
+        doc.text(orgName.split(' ')[0], MARGIN_X, 23);
     }
 
     // Company Name (Right)
-    doc.setFontSize(11);
+    doc.setFontSize(10);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(40, 40, 40);
-    doc.text(orgName, 195, 18, { align: 'right' });
+    doc.text(orgName, RIGHT_X, 17, { align: 'right' });
 
-    // Orange Line Separator
+    // Brand Line Separator
     doc.setDrawColor(brandColor);
-    doc.setLineWidth(1.5);
-    doc.line(15, 45, 195, 45);
+    doc.setLineWidth(1.2);
+    doc.line(MARGIN_X, 32, RIGHT_X, 32);
 
     // ---------------------------------------------------------
     // 2. Bill To & Invoice Info (Row under separator)
     // ---------------------------------------------------------
-    const infoY = 60;
+    const infoY = 40;
 
     // Left Side: Bill To
-    doc.setFontSize(9);
-    doc.setTextColor(150, 150, 150); // Light Gray Label
+    doc.setFontSize(7.5);
+    doc.setTextColor(140, 140, 140);
     doc.setFont('helvetica', 'bold');
-    doc.text('BILL TO', 15, infoY);
+    doc.text('BILL TO', MARGIN_X, infoY);
 
-    doc.setFontSize(14); // Larger Customer Name
-    doc.setTextColor(0, 0, 0); // Black Name
-    doc.text(contact?.name || 'Valued Customer', 15, infoY + 8);
+    const customerDisplayName = (invoice.customerName && invoice.customerName !== 'Valued Customer')
+        ? invoice.customerName
+        : (contact?.name || 'Valued Customer');
 
-    doc.setFontSize(9);
+    doc.setFontSize(11.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(customerDisplayName, MARGIN_X, infoY + 6);
+
+    doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(100, 100, 100);
-    let addrY = infoY + 14;
-    if (contact?.address) {
-        const custAddrLines = doc.splitTextToSize(contact.address || 'Address on file', 80);
-        doc.text(custAddrLines, 15, addrY);
-    } else {
-        doc.text('Address on file', 15, addrY);
-    }
+    doc.setTextColor(100, 116, 139);
+    const addrY = infoY + 11;
+    const custAddrLines = doc.splitTextToSize(contact?.address || 'Address on file', 85);
+    doc.text(custAddrLines, MARGIN_X, addrY);
+    const leftInfoBottomY = addrY + (custAddrLines.length * 4);
 
     // Right Side: Invoice Stamp & Details
-    // Stamp (Orange Outline)
-    doc.setDrawColor(brandColor); // Orange Border
-    doc.setLineWidth(0.8);
-    doc.roundedRect(145, infoY - 8, 50, 14, 1, 1, 'S');
+    doc.setDrawColor(brandColor);
+    doc.setLineWidth(0.7);
+    doc.roundedRect(150, infoY - 6, 45, 11, 1.5, 1.5, 'S');
 
-    doc.setFontSize(14);
+    doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(brandColor); // Orange Text
-    doc.text(isProforma ? 'PRO-FORMA' : 'INVOICE', 170, infoY + 1, { align: 'center' });
+    doc.setTextColor(brandColor);
+    doc.text(isProforma ? 'PRO-FORMA' : 'INVOICE', 172.5, infoY + 1.2, { align: 'center' });
 
     // Details Grid (Aligned Right)
     const labelX = 160;
-    const valueX = 195;
-    let detailY = infoY + 14;
+    const valueX = RIGHT_X;
+    let detailY = infoY + 11;
 
     const addDetail = (label: string, value: string) => {
-        doc.setFontSize(9);
+        doc.setFontSize(8);
         doc.setFont('helvetica', 'bold');
-        doc.setTextColor(100, 100, 100); // Gray Label
+        doc.setTextColor(100, 116, 139);
         doc.text(label, labelX, detailY, { align: 'right' });
 
-        doc.setTextColor(0, 0, 0); // Black Value
+        doc.setTextColor(15, 23, 42);
         doc.text(value, valueX, detailY, { align: 'right' });
-        detailY += 6;
+        detailY += 4.8;
     };
 
-    const fulfillmentDate = (invoice as any).fulfillmentDate || (invoice as any).eventDate || invoice.date;
+    const parseLocalDate = (val?: string): Date | null => {
+        if (!val || typeof val !== 'string') return null;
+        const trimmed = val.trim();
+        if (!trimmed) return null;
+        const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+        if (isoMatch) {
+            const d = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+            return isNaN(d.getTime()) ? null : d;
+        }
+        const parsed = new Date(trimmed);
+        return isNaN(parsed.getTime()) ? null : parsed;
+    };
+
+    const formatDisplayDate = (val?: string, fallback?: string): string => {
+        const d = parseLocalDate(val) || parseLocalDate(fallback);
+        return d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
+    };
+
+    const linkedEvent = (useDataStore.getState().cateringEvents || []).find(
+        e => e.financials?.invoiceId === invoice.id
+    );
+    const fulfillmentDate = (invoice as any).fulfillmentDate || (invoice as any).eventDate || linkedEvent?.eventDate || invoice.date;
+    const effectiveDueDate = parseLocalDate(invoice.dueDate) ? invoice.dueDate : invoice.date;
     const fulfillmentMode = invoice.fulfillmentType === 'pickup' ? 'Customer Pick-Up' : 'Standard Delivery';
 
     addDetail('Invoice Number:', invoice.number);
-    addDetail('Invoice Date:', new Date(invoice.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
-    addDetail('Fulfillment Date:', new Date(fulfillmentDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
+    addDetail('Invoice Date:', formatDisplayDate(invoice.date));
+    addDetail('Fulfillment Date:', formatDisplayDate(fulfillmentDate, invoice.date));
     addDetail('Fulfillment Mode:', fulfillmentMode);
-    addDetail('Payment Due:', new Date(invoice.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
-
+    addDetail('Payment Due:', formatDisplayDate(effectiveDueDate, invoice.date));
 
     // ---------------------------------------------------------
-    // 3. Line Items Table
+    // 3. Line Items Table (Compact typography & padding)
     // ---------------------------------------------------------
-    const tableStartY = 100;
+    const tableStartY = Math.max(leftInfoBottomY, detailY) + 4;
 
-    const tableData = invoice.lines.map(line => {
-        const price = line.manualPriceCents !== undefined ? line.manualPriceCents : line.unitPriceCents;
+    const tableData = (invoice.lines || []).map(line => {
+        const gross = line.quantity * line.unitPriceCents;
+        const effectiveTotal = (line.manualPriceCents !== undefined && line.manualPriceCents !== null)
+            ? line.quantity * line.manualPriceCents
+            : Math.max(0, gross - (line.discountCents || 0));
+        const effectiveUnit = line.quantity > 0 ? Math.round(effectiveTotal / line.quantity) : line.unitPriceCents;
+        const lineDiscount = Math.max(0, gross - effectiveTotal);
+        const descText = lineDiscount > 0
+            ? `${line.description} (Disc: -N${(lineDiscount / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })})`
+            : line.description;
         return [
-            line.description,
+            descText,
             line.quantity.toString(),
-            `N${(price / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`,
-            `N${(line.quantity * price / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
+            `N${(effectiveUnit / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`,
+            `N${(effectiveTotal / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
         ];
     });
 
     autoTable(doc, {
         startY: tableStartY,
+        margin: { left: MARGIN_X, right: MARGIN_X, top: 15, bottom: 20 },
+        tableWidth: CONTENT_WIDTH,
         head: [['Items', 'Qty', 'Price', 'Amount']],
         body: tableData,
         theme: 'plain',
         headStyles: {
-            fillColor: [250, 250, 250], // Very light bg
-            textColor: [80, 80, 80],
+            fillColor: [248, 250, 252],
+            textColor: [71, 85, 105],
             fontStyle: 'bold',
-            fontSize: 9,
-            cellPadding: 8,
+            fontSize: 8,
+            cellPadding: { top: 2.6, right: 3, bottom: 2.6, left: 3 },
         },
         bodyStyles: {
-            cellPadding: 8,
-            textColor: [50, 50, 50],
-            fontSize: 9,
-            lineColor: [240, 240, 240],
-            lineWidth: 0.1, // Subtle borders
+            cellPadding: { top: 2.3, right: 3, bottom: 2.3, left: 3 },
+            textColor: [30, 41, 59],
+            fontSize: 8,
+            lineColor: [235, 238, 242],
+            lineWidth: 0.1,
         },
         columnStyles: {
-            0: { cellWidth: 95 },
-            1: { cellWidth: 20, halign: 'center' },
-            2: { cellWidth: 35, halign: 'right' },
-            3: { cellWidth: 40, halign: 'right' }
+            0: { cellWidth: 96 },
+            1: { cellWidth: 18, halign: 'center' },
+            2: { cellWidth: 32, halign: 'right' },
+            3: { cellWidth: 34, halign: 'right' }
+        },
+        didParseCell: (data) => {
+            if (data.section === 'head') {
+                if (data.column.index === 1) data.cell.styles.halign = 'center';
+                if (data.column.index === 2 || data.column.index === 3) data.cell.styles.halign = 'right';
+            }
         }
     });
 
-    // ---------------------------------------------------------
-    // 4. Calculations & Summary
-    // ---------------------------------------------------------
-    const finalY = (doc as any).lastAutoTable.finalY + 10;
-    let currentY = finalY;
+    // Helper to guarantee no section or value is ever cut off at the page bottom
+    let currentY = (doc as any).lastAutoTable.finalY + 6;
+    const ensureSpace = (neededHeight: number) => {
+        if (currentY + neededHeight > SAFE_BOTTOM_Y) {
+            doc.addPage();
+            currentY = 18;
+        }
+    };
 
+    // ---------------------------------------------------------
+    // 4. Calculations & Summary (Rendered FIRST before Bank Details)
+    // ---------------------------------------------------------
     const totals = calculateInvoiceTotals(invoice, settings);
 
     const subtotalRef = totals.subtotalCents / 100;
+    const standardSubtotalRef = totals.standardSubtotalCents / 100;
+    const discountRef = totals.discountCents / 100;
+    const hasDiscount = discountRef > 0.01;
+    const deliveryRef = invoice.manualDeliveryCents !== undefined ? (invoice.manualDeliveryCents / 100) : 0;
+    const showDeliveryRow = deliveryRef > 0 || invoice.fulfillmentType === 'pickup';
     const scRef = totals.serviceChargeCents / 100;
     const vatRef = totals.vatCents / 100;
     const totalRef = totals.totalCents / 100;
 
-    // Summary Rows (Right Aligned)
-    const addSummaryRow = (label: string, value: string) => {
-        doc.setFontSize(10);
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(100, 100, 100);
-        doc.text(label, 140, currentY); // Label Col
+    const summaryRowCount = 3 + (showDeliveryRow ? 1 : 0) + (hasDiscount ? 1 : 0);
+    const summaryBlockHeight = (summaryRowCount * 5) + 2 + 16 + 4;
+    ensureSpace(summaryBlockHeight);
 
-        doc.setTextColor(50, 50, 50);
-        doc.text(value, 195, currentY, { align: 'right' }); // Value Col
-        currentY += 8;
+    const summaryLeftX = 126;
+    const addSummaryRow = (label: string, value: string, valueColor: [number, number, number] = [30, 41, 59]) => {
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(100, 116, 139);
+        doc.text(label, summaryLeftX, currentY);
+
+        doc.setFontSize(8.5);
+        doc.setTextColor(valueColor[0], valueColor[1], valueColor[2]);
+        doc.text(value, RIGHT_X, currentY, { align: 'right' });
+        currentY += 5;
     };
 
-    // PRINT SUMMARY (CLEAN - No Duplicates)
-    addSummaryRow('SUBTOTAL', `N${subtotalRef.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`);
+    addSummaryRow('SUBTOTAL', `N${(hasDiscount ? standardSubtotalRef : subtotalRef).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`);
 
-    const deliveryRef = invoice.manualDeliveryCents !== undefined ? (invoice.manualDeliveryCents / 100) : 0;
-    if (deliveryRef > 0 || invoice.fulfillmentType === 'pickup') {
+    if (hasDiscount) {
+        addSummaryRow('DISCOUNT', `-N${discountRef.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`, [22, 163, 74]);
+    }
+
+    if (showDeliveryRow) {
         addSummaryRow('DELIVERY / LOGISTICS', deliveryRef > 0 ? `N${deliveryRef.toLocaleString('en-NG', { minimumFractionDigits: 2 })}` : 'N0.00 (Pickup)');
     }
 
@@ -384,133 +502,141 @@ export const generateInvoicePDF = async (
     const vatLabel = totals.isCuisine ? 'VAT (0%)' : `VAT (${(totals.vatRate * 100).toFixed(1)}%)`;
     addSummaryRow(vatLabel, `N${vatRef.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`);
 
-    currentY += 5;
+    currentY += 2;
 
-    // Total Box
-    doc.setFillColor(248, 248, 248); // Box BG
-    doc.roundedRect(135, currentY, 65, 25, 2, 2, 'F');
+    // Total Box (Right-aligned, compact, guaranteed within page bounds)
+    const totalBoxW = RIGHT_X - summaryLeftX; // 69mm
+    const totalBoxH = 15.5;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(summaryLeftX, currentY, totalBoxW, totalBoxH, 2, 2, 'FD');
 
-    doc.setFontSize(10);
+    const totalBoxCenterX = summaryLeftX + (totalBoxW / 2);
+    doc.setFontSize(7.5);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(100, 100, 100);
-    doc.text('TOTAL AMOUNT DUE', 167.5, currentY + 8, { align: 'center' });
+    doc.setTextColor(100, 116, 139);
+    doc.text('TOTAL AMOUNT DUE', totalBoxCenterX, currentY + 5, { align: 'center' });
 
-    doc.setFontSize(16);
-    doc.setTextColor(0, 0, 0);
-    doc.text(`N${totalRef.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`, 167.5, currentY + 18, { align: 'center' });
+    doc.setFontSize(12.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`N${totalRef.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`, totalBoxCenterX, currentY + 12, { align: 'center' });
 
-    const boxBottomY = currentY + 30;
+    currentY += totalBoxH + 5;
 
     // ---------------------------------------------------------
-    // 5. Footer: Bank Details (Left) & Terms
+    // 5. Payment Information & Bank Details (STRICTLY AFTER Total Sum)
     // ---------------------------------------------------------
-
-    let leftColY = finalY; // Return to top of summary section for left col
-
-    // Header
-    doc.setFontSize(11);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(20, 20, 20);
-    doc.text('Payment Information', 15, leftColY);
-    leftColY += 6;
-
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(100, 100, 100);
-    const payText = `Thank you for your patronage. Please make all payment transfers to:\n${orgName.toUpperCase()}`;
-    doc.text(payText, 15, leftColY);
-    leftColY += 12;
-
-    // Check for space before Bank Details
-    if (leftColY + 60 > 280) {
-        doc.addPage();
-        leftColY = 20;
-    }
-
-    doc.setFont('helvetica', 'bold');
-    doc.text('Bank Details:', 15, leftColY);
-    leftColY += 6;
-
-    // Bank Grid (2x2)
     const banks = getInvoiceBankDetails(useDataStore.getState().bankAccounts || [], settings, invoice);
+    const bankCols = banks.length <= 2 ? 2 : 3;
+    const bankGap = bankCols === 2 ? 4 : 3;
+    const bankBoxW = (CONTENT_WIDTH - (bankGap * (bankCols - 1))) / bankCols;
+    const bankBoxH = 12.5;
+    const bankRows = Math.ceil(banks.length / bankCols);
+    const paymentBlockHeight = 4 + 5 + 9 + 5 + (bankRows * (bankBoxH + bankGap)) + 4;
 
-    const startX = 15;
-    const boxW = 55;
-    const boxH = 14;
-    const gap = 3;
+    ensureSpace(paymentBlockHeight);
+
+    // Subtle divider between Totals and Payment Information
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.3);
+    doc.line(MARGIN_X, currentY, RIGHT_X, currentY);
+    currentY += 5.5;
+
+    // Payment Information Header
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text('Payment Information', MARGIN_X, currentY);
+    currentY += 4.5;
+
+    doc.setFontSize(7.8);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Thank you for your patronage. Please make all payment transfers to: ${orgName.toUpperCase()}`, MARGIN_X, currentY);
+    currentY += 5.5;
+
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(30, 41, 59);
+    doc.text('Bank Details:', MARGIN_X, currentY);
+    currentY += 4;
 
     banks.forEach((b, i) => {
-        const col = i % 3;
-        const row = Math.floor(i / 3);
+        const col = i % bankCols;
+        const row = Math.floor(i / bankCols);
 
-        const x = startX + (col * (boxW + gap));
-        const y = leftColY + (row * (boxH + gap));
+        const x = MARGIN_X + (col * (bankBoxW + bankGap));
+        const y = currentY + (row * (bankBoxH + bankGap));
 
-        // Box
-        doc.setDrawColor(230, 230, 230);
-        doc.setFillColor(252, 252, 252);
-        doc.roundedRect(x, y, boxW, boxH, 1, 1, 'FD');
+        doc.setDrawColor(226, 232, 240);
+        doc.setFillColor(248, 250, 252);
+        doc.setLineWidth(0.25);
+        doc.roundedRect(x, y, bankBoxW, bankBoxH, 1.5, 1.5, 'FD');
 
-        // Text
-        doc.setFontSize(7);
-        doc.setTextColor(50, 50, 50); // Dark Gray Title
+        doc.setFontSize(6.8);
+        doc.setTextColor(51, 65, 85);
         doc.setFont('helvetica', 'bold');
-        doc.text(b.name.toUpperCase(), x + 3, y + 4);
+        doc.text(b.name.toUpperCase(), x + 3, y + 4.2);
+
+        doc.setFontSize(7.5);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(100, 116, 139);
+        doc.text(b.bank, x + 3, y + 9.5);
 
         doc.setFontSize(8);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(100, 100, 100); // Light Gray Label
-        doc.text(b.bank, x + 3, y + 10);
-
         doc.setFont('helvetica', 'bold');
-        doc.setTextColor(30, 30, 30); // Dark Value
-        doc.text(b.acc, x + boxW - 3, y + 10, { align: 'right' });
+        doc.setTextColor(15, 23, 42);
+        doc.text(b.acc, x + bankBoxW - 3, y + 9.5, { align: 'right' });
     });
 
-    // Move logic cursor down
-    const bankBottomY = leftColY + (2 * (boxH + gap));
-    let bottomY = Math.max(bankBottomY, boxBottomY) + 15;
+    currentY += (bankRows * (bankBoxH + bankGap)) + 4;
 
-    // Check for space before Terms & Disclaimer
-    if (bottomY + 50 > 280) {
-        doc.addPage();
-        bottomY = 20;
-    }
-
-    // Terms & Conditions
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(20, 20, 20);
-    doc.text('Terms and Conditions:', 15, bottomY);
-    bottomY += 5;
-
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(100, 100, 100);
+    // ---------------------------------------------------------
+    // 6. Terms & Conditions and Disclaimer
+    // ---------------------------------------------------------
     const terms = 'Initial deposit of 70% is to be paid before the event and balance payable immediately after the event. Cancellation of order will result to only a 70% refund of initial deposit made.';
-    const termsLines = doc.splitTextToSize(terms, 180);
-    doc.text(termsLines, 15, bottomY);
-    bottomY += (termsLines.length * 4) + 4;
-
-    // Disclaimer
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(20, 20, 20);
-    doc.text('Disclaimer:', 15, bottomY);
-    bottomY += 5;
-
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(100, 100, 100);
     const disclaimer = 'In the event of cancellation of order, it should be communicated to our contact person 48 hours before the event. Failure to do so will mean that initial deposit made has been forfeited.';
-    const disLines = doc.splitTextToSize(disclaimer, 180);
-    doc.text(disLines, 15, bottomY);
 
-    // Orange Footer Bar
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'normal');
+    const termsLines = doc.splitTextToSize(terms, CONTENT_WIDTH);
+    const disLines = doc.splitTextToSize(disclaimer, CONTENT_WIDTH);
+    const termsBlockHeight = 4 + (termsLines.length * 3.5) + 3 + 4 + (disLines.length * 3.5) + 2;
+
+    ensureSpace(termsBlockHeight);
+
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text('Terms and Conditions:', MARGIN_X, currentY);
+    currentY += 4;
+
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100, 116, 139);
+    doc.text(termsLines, MARGIN_X, currentY);
+    currentY += (termsLines.length * 3.5) + 3;
+
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text('Disclaimer:', MARGIN_X, currentY);
+    currentY += 4;
+
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100, 116, 139);
+    doc.text(disLines, MARGIN_X, currentY);
+
+    // Brand Footer Bar
     doc.setFillColor(brandColor);
-    doc.rect(0, 280, 210, 17, 'F');
+    doc.rect(0, FOOTER_Y, PAGE_WIDTH, FOOTER_HEIGHT, 'F');
 
-    doc.setFontSize(11);
-    doc.setFont('helvetica', 'bold italic');
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'bolditalic');
     doc.setTextColor(255, 255, 255);
-    doc.text('Thank you for choosing us. We look forward to serving you again soon.', 105, 291, { align: 'center' });
+    doc.text('Thank you for choosing us. We look forward to serving you again soon.', PAGE_WIDTH / 2, FOOTER_Y + 7.5, { align: 'center' });
 
     if (options.save) {
         doc.save(`Invoice-${invoice.number}.pdf`);

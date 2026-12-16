@@ -20,5 +20,13 @@ export const PREDEFINED_BAKERY_PRODUCTS: CuisineProduct[] = [
     // SPECIALS
     { name: 'Fruit Cake Loaf (Premium)', price: 15000, category: 'Specials', minPortions: 1 },
     { name: 'Sponge Cake Bundle', price: 12000, category: 'Specials', minPortions: 1 },
-    { name: 'Custom Cake Topper', price: 3500, category: 'Specials', minPortions: 1 }
+    { name: 'Custom Cake Topper', price: 3500, category: 'Specials', minPortions: 1 },
+
+    // CHRISTMAS DESSERTS & FESTIVE BAKES
+    { name: 'Apple & Blackberry Crumble [Christmas Menu]', price: 85000, category: 'Christmas · Desserts', minPortions: 1, unit: 'Serves 10' },
+    { name: 'Chocolate Indulgence Cake (10") [Christmas Menu]', price: 95000, category: 'Christmas · Desserts', minPortions: 1, unit: '10 inches' },
+    { name: 'Strawberry Gateau (8") [Christmas Menu]', price: 120000, category: 'Christmas · Desserts', minPortions: 1, unit: '8 inches' },
+    { name: 'Pineapple Upside-Down Cake (10") [Christmas Menu]', price: 85000, category: 'Christmas · Desserts', minPortions: 1, unit: '10 inches' },
+    { name: 'Festive Cupcakes [Christmas Menu]', price: 55000, category: 'Christmas · Kids\' Menu', minPortions: 1, unit: 'Serves 10' },
+    { name: 'Brioche & Butter [Christmas Menu]', price: 15000, category: 'Christmas · Starters', minPortions: 1, unit: 'Basket of 10 rolls' }
 ];

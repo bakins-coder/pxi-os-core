@@ -25,7 +25,7 @@ export const InvoicePrototype: React.FC<InvoicePrototypeProps> = ({ invoiceId, o
     const navigate = useNavigate();
     const params = useParams<{ id: string }>();
     const id = invoiceId || params.id;
-    const { invoices, contacts, bankAccounts } = useDataStore();
+    const { invoices, contacts, bankAccounts, cateringEvents } = useDataStore();
     const { settings } = useSettingsStore();
 
     const [invoice, setInvoice] = useState<Invoice | null>(null);
@@ -106,10 +106,10 @@ export const InvoicePrototype: React.FC<InvoicePrototypeProps> = ({ invoiceId, o
     const isCuisine = totals.isCuisine;
     const taxFeatures = { serviceChargeRate: totals.serviceChargeRate, vatRate: totals.vatRate };
 
-    // Calculate discount
-    const impliedStandardTotal = (standardSubtotal * (1 + taxFeatures.serviceChargeRate) * (1 + taxFeatures.vatRate));
-    const discountAmount = Math.max(0, impliedStandardTotal - totalAmount);
-    const hasDiscount = discountAmount > 0.01; 
+    // Calculate discount from unified helper (respecting Cuisine 0% SC/VAT & line/order discounts)
+    const impliedStandardTotal = totals.standardTotalCents / 100;
+    const discountAmount = totals.discountCents / 100;
+    const hasDiscount = discountAmount > 0.01;
 
     // Fallback Customer Data
     const customerName = customer?.name || 'Valued Customer';
@@ -130,16 +130,26 @@ export const InvoicePrototype: React.FC<InvoicePrototypeProps> = ({ invoiceId, o
 
     const banks = getInvoiceBankDetails(bankAccounts, settings, isCuisine || invoice);
 
+    const linkedEvent = cateringEvents.find(e => e.financials?.invoiceId === invoice.id);
+    const resolvedFulfillmentDate = (invoice as any).fulfillmentDate || (invoice as any).eventDate || linkedEvent?.eventDate || invoice.date;
+    const formatDisplayDate = (val?: string, fallback?: string) => {
+        const raw = val || fallback;
+        if (!raw) return '-';
+        const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim());
+        const d = iso ? new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])) : new Date(raw);
+        return isNaN(d.getTime()) ? '-' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    };
+
     const handleDownloadPDF = async () => {
         if (!invoice) return;
-        const pdfInvoice = { ...invoice, category: inferredCategory, fulfillmentType };
+        const pdfInvoice = { ...invoice, category: inferredCategory, fulfillmentType, fulfillmentDate: resolvedFulfillmentDate };
         await generateInvoicePDF(pdfInvoice, customer || undefined, settings, { save: true });
     };
 
     const handleSharePDF = async () => {
         if (!invoice) return;
         try {
-            const pdfInvoice = { ...invoice, category: inferredCategory, fulfillmentType };
+            const pdfInvoice = { ...invoice, category: inferredCategory, fulfillmentType, fulfillmentDate: resolvedFulfillmentDate };
             const doc = await generateInvoicePDF(pdfInvoice, customer || undefined, settings, { save: false, returnDoc: true }) as any;
             const pdfBlob = doc.output('blob');
             const file = new File([pdfBlob], `Invoice-${invoice.number}.pdf`, { type: 'application/pdf' });
@@ -169,10 +179,10 @@ export const InvoicePrototype: React.FC<InvoicePrototypeProps> = ({ invoiceId, o
 Customer: ${customerName}
 Fulfillment: ${fulfillmentType === 'pickup' ? 'Store Pick Up' : 'Standard Delivery'}
 Date: ${new Date(invoice.date).toLocaleDateString('en-GB')}
-Due: ${new Date(invoice.date).toLocaleDateString('en-GB')}
+Due: ${new Date(invoice.dueDate || invoice.date).toLocaleDateString('en-GB')}
 
 *FEES:*
-Subtotal: ₦${subtotal.toLocaleString()}
+Subtotal: ₦${subtotal.toLocaleString()}${hasDiscount ? `\nDiscount: -₦${discountAmount.toLocaleString()}` : ''}
 Service Charge: ₦${serviceCharge.toLocaleString()}
 VAT: ₦${vat.toLocaleString()}
 *TOTAL DUE: ₦${totalAmount.toLocaleString()}*
@@ -267,43 +277,43 @@ Link: ${window.location.href}
                 <div className="max-w-4xl mx-auto bg-white shadow-2xl rounded-2xl overflow-hidden print:shadow-none print:max-w-none print:w-full border border-slate-100">
 
                 {/* Header */}
-                <div className="p-12 pb-8">
+                <div className="p-10 pb-6 print:p-5 print:pb-3">
                     <div className="flex justify-between items-start">
                         {/* Logo / Brand Area */}
                         <div>
-                            <img src={orgLogo} alt={orgName} className="h-24 object-contain mb-2" />
+                            <img src={orgLogo} alt={orgName} className="h-20 print:h-12 object-contain mb-2 print:mb-1" />
                         </div>
 
                         {/* Company Address */}
-                        <div className="text-right text-xs text-slate-600 leading-relaxed font-medium">
+                        <div className="text-right text-xs print:text-[10px] text-slate-600 leading-relaxed font-medium">
                             <p className="font-bold text-slate-800">{orgName}</p>
                             {/* Simple address formatting - split by comma if desired or just display */}
                             <p className="whitespace-pre-wrap">{orgAddress}</p>
-                            {orgPhone && <p className="mt-2 text-slate-900 font-bold">Tel: {orgPhone}</p>}
+                            {orgPhone && <p className="mt-2 print:mt-1 text-slate-900 font-bold">Tel: {orgPhone}</p>}
                             {orgTin && <p>TIN: {orgTin}</p>}
                         </div>
                     </div>
                 </div>
 
-                <div className="px-12">
+                <div className="px-10 print:px-5">
                     <div className="w-full h-0.5" style={{ backgroundColor: ACCENT_COLOR }}></div>
                     <div className="w-full h-px" style={{ backgroundColor: ACCENT_COLOR }}></div>
                 </div>
 
                 {/* Bill To & Invoice Details */}
-                <div className="p-12 grid grid-cols-2 gap-12">
+                <div className="p-10 print:p-5 grid grid-cols-2 gap-10 print:gap-6">
                     <div>
-                        <h3 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4">Bill To</h3>
-                        <p className="font-bold text-slate-800 text-lg">{customerName}</p>
+                        <h3 className="text-xs print:text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3 print:mb-1.5">Bill To</h3>
+                        <p className="font-bold text-slate-800 text-lg print:text-base">{customerName}</p>
 
-                        <p className="text-slate-500 text-sm mt-1">{customerEmail}</p>
-                        {customer?.address && <p className="text-slate-500 text-sm mt-1">{customer.address}</p>}
+                        <p className="text-slate-500 text-sm print:text-xs mt-1">{customerEmail}</p>
+                        {customer?.address && <p className="text-slate-500 text-sm print:text-xs mt-1">{customer.address}</p>}
 
                         {/* Fulfillment Option Selector & Badge */}
-                        <div className="mt-6 pt-4 border-t border-slate-100 print:border-none">
-                            <div className="flex items-center gap-2 mb-2">
-                                <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Fulfillment Option:</span>
-                                <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${fulfillmentType === 'pickup' ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-blue-100 text-blue-900 border border-blue-300'}`}>
+                        <div className="mt-5 print:mt-2 pt-3 print:pt-1 border-t border-slate-100 print:border-none">
+                            <div className="flex items-center gap-2 mb-2 print:mb-0">
+                                <span className="text-xs print:text-[10px] font-bold text-slate-400 uppercase tracking-widest">Fulfillment Option:</span>
+                                <span className={`inline-flex items-center gap-1.5 px-3 py-1 print:px-2 print:py-0.5 rounded-full text-xs print:text-[10px] font-bold ${fulfillmentType === 'pickup' ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-blue-100 text-blue-900 border border-blue-300'}`}>
                                     {fulfillmentType === 'pickup' ? <ShoppingBag size={14} /> : <Truck size={14} />}
                                     {fulfillmentType === 'pickup' ? 'Store Pick Up' : 'Standard Delivery'}
                                 </span>
@@ -326,24 +336,28 @@ Link: ${window.location.href}
                     </div>
 
                     <div className="flex flex-col items-end">
-                        <div className="border-2 px-8 py-2 rounded-lg mb-6 transform rotate-[-2deg]" style={{ borderColor: activeBrandColor }}>
-                            <h2 className="text-3xl font-serif uppercase tracking-widest" style={{ color: activeBrandColor }}>
+                        <div className="border-2 px-6 py-1.5 print:px-4 print:py-1 rounded-lg mb-5 print:mb-2 transform rotate-[-2deg]" style={{ borderColor: activeBrandColor }}>
+                            <h2 className="text-2xl print:text-lg font-serif uppercase tracking-widest" style={{ color: activeBrandColor }}>
                                 {invoice.status === InvoiceStatus.PROFORMA ? 'Pro-forma Invoice' : 'Invoice'}
                             </h2>
                         </div>
 
-                        <div className="w-full max-w-xs space-y-2">
-                            <div className="flex justify-between text-sm">
+                        <div className="w-full max-w-xs space-y-1.5 print:space-y-1">
+                            <div className="flex justify-between text-sm print:text-xs">
                                 <span className="font-bold text-slate-600">Invoice Number:</span>
                                 <span className="font-medium text-slate-900">{invoice.number}</span>
                             </div>
-                            <div className="flex justify-between text-sm">
+                            <div className="flex justify-between text-sm print:text-xs">
                                 <span className="font-bold text-slate-600">Invoice Date:</span>
-                                <span className="font-medium text-slate-900">{new Date(invoice.date).toLocaleDateString()}</span>
+                                <span className="font-medium text-slate-900">{formatDisplayDate(invoice.date)}</span>
                             </div>
-                            <div className="flex justify-between text-sm">
+                            <div className="flex justify-between text-sm print:text-xs">
+                                <span className="font-bold text-slate-600">Fulfillment Date:</span>
+                                <span className="font-medium text-slate-900">{formatDisplayDate(resolvedFulfillmentDate, invoice.date)}</span>
+                            </div>
+                            <div className="flex justify-between text-sm print:text-xs">
                                 <span className="font-bold text-slate-600">Payment Due:</span>
-                                <span className="font-medium text-slate-900">{new Date(invoice.date).toLocaleDateString()}</span>
+                                <span className="font-medium text-slate-900">{formatDisplayDate(invoice.dueDate, invoice.date)}</span>
                             </div>
 
                         </div>
@@ -351,40 +365,44 @@ Link: ${window.location.href}
                 </div>
 
                 {/* Line Items */}
-                <div className="p-12 pt-0 w-full overflow-hidden">
+                <div className="px-10 pb-8 print:px-5 print:pb-4 pt-0 w-full overflow-hidden">
                     <table className="w-full table-fixed">
                         <thead>
                             <tr className="border-b-2 border-slate-100">
-                                <th className="text-left py-4 text-sm font-bold text-slate-600 uppercase w-3/5">Items</th>
-                                <th className="text-center py-4 text-sm font-bold text-slate-600 uppercase w-[10%] whitespace-nowrap">Qty</th>
-                                <th className="text-right py-4 text-sm font-bold text-slate-600 uppercase w-[15%]">Price</th>
-                                <th className="text-right py-4 text-sm font-bold text-slate-600 uppercase w-[15%]">Amount</th>
+                                <th className="text-left py-3 print:py-2 text-xs print:text-[10px] font-bold text-slate-600 uppercase w-3/5">Items</th>
+                                <th className="text-center py-3 print:py-2 text-xs print:text-[10px] font-bold text-slate-600 uppercase w-[10%] whitespace-nowrap">Qty</th>
+                                <th className="text-right py-3 print:py-2 text-xs print:text-[10px] font-bold text-slate-600 uppercase w-[15%]">Price</th>
+                                <th className="text-right py-3 print:py-2 text-xs print:text-[10px] font-bold text-slate-600 uppercase w-[15%]">Amount</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-50">
                             {invoice.lines.map((item, index) => {
                                 const originalPrice = item.unitPriceCents / 100;
-                                const effectivePrice = item.manualPriceCents !== undefined ? item.manualPriceCents / 100 : originalPrice;
-                                const isDiscounted = item.manualPriceCents !== undefined && item.manualPriceCents !== item.unitPriceCents;
-                                const lineTotal = (item.quantity * effectivePrice);
+                                const grossLine = item.quantity * item.unitPriceCents;
+                                const effectiveLineCents = (item.manualPriceCents !== undefined && item.manualPriceCents !== null)
+                                    ? (item.quantity * item.manualPriceCents)
+                                    : Math.max(0, grossLine - (item.discountCents || 0));
+                                const effectivePrice = item.quantity > 0 ? (effectiveLineCents / item.quantity) / 100 : originalPrice;
+                                const isDiscounted = effectiveLineCents < grossLine;
+                                const lineTotal = effectiveLineCents / 100;
 
                                 return (
-                                    <tr key={item.id} className="group hover:bg-slate-50/50">
-                                        <td className="py-6 pr-8 align-top break-words">
-                                            <p className="text-sm font-medium text-slate-800 leading-relaxed whitespace-pre-wrap">{item.description}</p>
+                                    <tr key={item.id} className="group hover:bg-slate-50/50 print:break-inside-avoid">
+                                        <td className="py-3.5 print:py-2 pr-6 align-top break-words">
+                                            <p className="text-xs print:text-[11px] font-medium text-slate-800 leading-snug whitespace-pre-wrap">{item.description}</p>
                                         </td>
-                                        <td className="py-6 text-center align-top text-sm font-medium text-slate-600">{item.quantity}</td>
-                                        <td className="py-6 text-right align-top text-sm font-medium text-slate-600">
+                                        <td className="py-3.5 print:py-2 text-center align-top text-xs print:text-[11px] font-medium text-slate-600">{item.quantity}</td>
+                                        <td className="py-3.5 print:py-2 text-right align-top text-xs print:text-[11px] font-medium text-slate-600">
                                             {isDiscounted ? (
                                                 <div className="flex flex-col items-end">
-                                                    <span className="text-xs text-slate-400 line-through decoration-slate-300">{NAIRA_SYMBOL}{originalPrice.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
+                                                    <span className="text-[10px] text-slate-400 line-through decoration-slate-300">{NAIRA_SYMBOL}{originalPrice.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
                                                     <span className="text-orange-500 font-bold">{NAIRA_SYMBOL}{effectivePrice.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
                                                 </div>
                                             ) : (
                                                 `${NAIRA_SYMBOL}${originalPrice.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
                                             )}
                                         </td>
-                                        <td className="py-6 text-right align-top text-sm font-bold text-slate-800">
+                                        <td className="py-3.5 print:py-2 text-right align-top text-xs print:text-[11px] font-bold text-slate-800">
                                             {NAIRA_SYMBOL}{lineTotal.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
                                         </td>
                                     </tr>
@@ -395,49 +413,49 @@ Link: ${window.location.href}
                     </table>
                 </div>
 
-                {/* Summary Section - Outside table to avoid column width constraints */}
-                <div className="px-12 pb-8 flex flex-col items-end">
-                    <div className="w-1/2 max-w-sm space-y-3">
-                        <div className="flex justify-between items-center text-sm">
+                {/* Summary Section - Rendered FIRST before Payment Info & Bank Details */}
+                <div className="px-10 pb-6 print:px-5 print:pb-4 flex flex-col items-end print:break-inside-avoid">
+                    <div className="w-1/2 max-w-sm space-y-2 print:space-y-1">
+                        <div className="flex justify-between items-center text-xs print:text-[11px]">
                             <span className="font-bold text-slate-600 uppercase">Subtotal:</span>
                             <span className="font-medium text-slate-900">{NAIRA_SYMBOL}{subtotal.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
                         </div>
                         {!isCuisine && (
-                            <div className="flex justify-between items-center text-sm">
+                            <div className="flex justify-between items-center text-xs print:text-[11px]">
                                 <span className="font-bold text-slate-600 uppercase">Service Charge ({Math.round(taxFeatures.serviceChargeRate * 100)}%):</span>
                                 <span className="font-medium text-slate-900">{NAIRA_SYMBOL}{serviceCharge.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
                             </div>
                         )}
                         {!isCuisine && (
-                            <div className="flex justify-between items-center text-sm">
+                            <div className="flex justify-between items-center text-xs print:text-[11px]">
                                 <span className="font-bold text-slate-600 uppercase">VAT ({(taxFeatures.vatRate * 100).toFixed(1)}%):</span>
                                 <span className="font-medium text-slate-900">{NAIRA_SYMBOL}{vat.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
                             </div>
                         )}
                         {isCuisine && (
                             <>
-                                <div className="flex justify-between items-center text-sm">
+                                <div className="flex justify-between items-center text-xs print:text-[11px]">
                                     <span className="font-bold text-slate-400 uppercase">Service Charge (0%):</span>
                                     <span className="font-medium text-slate-400">{NAIRA_SYMBOL}0.00</span>
                                 </div>
-                                <div className="flex justify-between items-center text-sm">
+                                <div className="flex justify-between items-center text-xs print:text-[11px]">
                                     <span className="font-bold text-slate-400 uppercase">VAT (0%):</span>
                                     <span className="font-medium text-slate-400">{NAIRA_SYMBOL}0.00</span>
                                 </div>
                             </>
                         )}
-                        <div className="w-full h-px bg-slate-200 my-2"></div>
+                        <div className="w-full h-px bg-slate-200 my-1.5"></div>
 
                         {hasDiscount && (
-                            <div className="flex justify-between items-center text-sm">
+                            <div className="flex justify-between items-center text-xs print:text-[11px]">
                                 <span className="font-bold text-slate-400 uppercase">Standard Total:</span>
                                 <span className="font-medium text-slate-400 line-through decoration-slate-300">{NAIRA_SYMBOL}{impliedStandardTotal.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
                             </div>
                         )}
 
-                        <div className="flex justify-between items-center text-sm">
+                        <div className="flex justify-between items-center text-xs print:text-[11px]">
                             <span className="font-bold text-slate-600 uppercase">Total Amount:</span>
-                            <span className="font-bold text-slate-900 text-lg">{NAIRA_SYMBOL}{totalAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
+                            <span className="font-bold text-slate-900 text-base print:text-sm">{NAIRA_SYMBOL}{totalAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
                         </div>
 
                         {hasDiscount && (
@@ -446,13 +464,13 @@ Link: ${window.location.href}
                                 <span className="font-bold">{NAIRA_SYMBOL}{discountAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
                             </div>
                         )}
-                        <div className="flex justify-between items-center text-xs">
+                        <div className="flex justify-between items-center text-xs print:text-[11px]">
                             <span className="font-medium text-slate-500">Amount Paid:</span>
                             <span className="font-medium text-slate-800">{NAIRA_SYMBOL}{paidAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
                         </div>
-                        <div className="pt-4 border-t border-slate-200 flex justify-between items-end">
-                            <div className="px-4 py-1 bg-slate-100 rounded text-xs font-bold text-slate-500 uppercase tracking-wider">Balance Due</div>
-                            <div className="text-3xl font-black text-slate-900 border-b-2 border-slate-900 pb-1">
+                        <div className="pt-3 print:pt-2 border-t border-slate-200 flex justify-between items-end">
+                            <div className="px-3 py-1 bg-slate-100 rounded text-[10px] font-bold text-slate-500 uppercase tracking-wider">Balance Due</div>
+                            <div className="text-2xl print:text-xl font-black text-slate-900 border-b-2 border-slate-900 pb-0.5">
                                 {NAIRA_SYMBOL}{balanceDue.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
                             </div>
                         </div>
@@ -470,28 +488,27 @@ Link: ${window.location.href}
                     </div>
                 </div>
 
-                {/* Footer Section: Notes & Terms */}
-                <div className="p-12 pt-4 grid grid-cols-1 gap-8">
+                {/* Footer Section: Payment Info & Bank Details (STRICTLY AFTER Total Sum) */}
+                <div className="px-10 pb-8 pt-4 print:px-5 print:pb-4 print:pt-3 border-t border-slate-100 grid grid-cols-1 gap-6 print:gap-3 print:break-inside-avoid">
                     <div>
-                        <h4 className="font-bold text-slate-800 mb-2 text-sm">Payment Information</h4>
-                        <div className="text-xs text-slate-600 leading-relaxed">
-                            <p className="mb-4">Thank you for your patronage. Please make all payment transfers to:<br />
-                                <span className="font-bold text-slate-800 uppercase">{orgName}</span></p>
+                        <h4 className="font-bold text-slate-800 mb-1.5 text-sm print:text-xs">Payment Information</h4>
+                        <div className="text-xs print:text-[10px] text-slate-600 leading-relaxed">
+                            <p className="mb-3 print:mb-2">Thank you for your patronage. Please make all payment transfers to: <span className="font-bold text-slate-800 uppercase">{orgName}</span></p>
 
-                            <p className="font-bold underline mb-2">Bank Details:</p>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
+                            <p className="font-bold underline mb-2 print:mb-1.5">Bank Details:</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3 print:gap-2 mb-4 print:mb-3">
                                 {banks.map((acc, idx) => (
-                                    <div key={idx} className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
-                                        <span className="font-bold block text-slate-800 text-[10px] uppercase mb-1">{acc.name}</span>
+                                    <div key={idx} className="p-2.5 print:p-2 bg-slate-50 border border-slate-200 rounded-lg">
+                                        <span className="font-bold block text-slate-800 text-[10px] print:text-[9px] uppercase mb-0.5">{acc.name}</span>
                                         <div className="flex justify-between items-center">
                                             <span className="text-slate-600 text-[10px] font-medium">{acc.bank}</span>
-                                            <span className="font-mono font-bold text-slate-900 text-xs">{acc.acc}</span>
+                                            <span className="font-mono font-bold text-slate-900 text-xs print:text-[11px]">{acc.acc}</span>
                                         </div>
                                     </div>
                                 ))}
                             </div>
 
-                            <p className="mb-4">All goods remain the property of the vendor until full payment is received. Payment is required within the stated due date.</p>
+                            <p className="mb-2 print:mb-1">All goods remain the property of the vendor until full payment is received. Payment is required within the stated due date.</p>
 
                             <p>Thank you for your business. For any inquiries, please contact our support team.</p>
                         </div>
@@ -502,7 +519,7 @@ Link: ${window.location.href}
                     <p className="font-sans font-bold uppercase tracking-widest text-sm">Thank You For Your Patronage</p>
                 </div>
                 {/* Print-only footer to ensure color bar appears if background graphics enabled */}
-                <div className="hidden print:block p-2 text-white text-center text-xs mt-4 -mx-12 -mb-12" style={{ backgroundColor: activeBrandColor }}>
+                <div className="hidden print:block p-2 text-white text-center text-[10px] font-bold mt-2 print:break-inside-avoid" style={{ backgroundColor: activeBrandColor }}>
                     {orgName}
                 </div>
 

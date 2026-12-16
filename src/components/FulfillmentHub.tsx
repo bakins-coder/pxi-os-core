@@ -410,7 +410,9 @@ const WaveInvoiceModal = ({ invoice, onSave, onClose, guestCount = 100, isStanda
    const { settings: org } = useSettingsStore();
    const { contacts, bankAccounts, finalizeInvoice, updateInvoiceLines, cateringEvents } = useDataStore();
    const contact = contacts.find(c => c.id === invoice.contactId);
-   const event = cateringEvents.find(e => e.id === eventId || e.financials?.invoiceId === invoice.id || (e.customerName === invoice.customerName && e.eventDate));
+   const event = (eventId ? cateringEvents.find(e => e.id === eventId) : undefined)
+      || cateringEvents.find(e => e.financials?.invoiceId === invoice.id)
+      || (invoice.customerName ? cateringEvents.find(e => e.customerName === invoice.customerName && e.eventDate) : undefined);
 
    // Helper to title case names (e.g. "mrs debanke aderogba" -> "Mrs Debanke Aderogba")
    const toTitleCase = (str: string) => {
@@ -441,21 +443,43 @@ const WaveInvoiceModal = ({ invoice, onSave, onClose, guestCount = 100, isStanda
    const isBanquetMode = org.type === 'Catering' || org.type === 'Bakery';
    const isCustomFlow = !effectiveIsStandardFlow;
    const taxFeatures = industryConfig.features.taxConfig;
+   const inventory = useDataStore(state => state.inventory);
 
+   const isOrderCompleted = event?.status === 'Completed' || (!event && invoice.status === InvoiceStatus.PAID);
    const [isProformaMode, setIsProformaMode] = useState(invoice.status === InvoiceStatus.PROFORMA);
+   const [isEditMode, setIsEditMode] = useState(!isOrderCompleted);
+   const canEdit = !isOrderCompleted && isEditMode;
+
    const [editableLines, setEditableLines] = useState<InvoiceLine[]>(invoice.lines || []);
    const [isCustomMode, setIsCustomMode] = useState(
       (invoice.lines && (invoice.lines.some(l => (l.description || '').startsWith('[SECTION]')) || (invoice.lines.length > 0 && (invoice.lines[0].description || '').toLowerCase().includes('supply')))) || false
    );
    const [showDiscountCol, setShowDiscountCol] = useState(
-      (invoice.lines && invoice.lines.some(l => l.manualPriceCents !== undefined && l.manualPriceCents !== null)) || false
+      (invoice.lines && invoice.lines.some(l => (l.manualPriceCents !== undefined && l.manualPriceCents !== null && l.manualPriceCents !== l.unitPriceCents) || ((l.discountCents || 0) > 0))) || false
    );
 
    const [isFinalizing, setIsFinalizing] = useState(false);
+   const [isSavingEdits, setIsSavingEdits] = useState(false);
    const [manualTotalOverride, setManualTotalOverride] = useState<number | undefined>(invoice.manualSetPriceCents);
+   const [orderDiscountCents, setOrderDiscountCents] = useState<number>(invoice.orderDiscountCents || 0);
    const [manualDeliveryCents, setManualDeliveryCents] = useState<number | undefined>(invoice.manualDeliveryCents);
    const [manualServiceChargeCents, setManualServiceChargeCents] = useState<number | undefined>(invoice.manualServiceChargeCents);
    const [manualVatCents, setManualVatCents] = useState<number | undefined>(invoice.manualVatCents);
+
+   const toDateInputVal = (d?: string) => {
+      if (!d) return new Date().toISOString().split('T')[0];
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+      const parsed = new Date(d);
+      return isNaN(parsed.getTime()) ? new Date().toISOString().split('T')[0] : parsed.toISOString().split('T')[0];
+   };
+
+   const [editableInvoiceDate, setEditableInvoiceDate] = useState(toDateInputVal(invoice.date));
+   const [editableFulfillmentDate, setEditableFulfillmentDate] = useState(toDateInputVal(fulfillmentDate));
+   const [editableDueDate, setEditableDueDate] = useState(toDateInputVal(invoice.dueDate || invoice.date));
+   const [editableCustomerEmail, setEditableCustomerEmail] = useState(displayEmail);
+   const [editableCustomerAddress, setEditableCustomerAddress] = useState(
+      event?.cuisineDetails?.deliveryLocation || event?.location || (displayAddress !== 'Address on file' ? displayAddress : '')
+   );
 
    const initialFulfillmentType = invoice.fulfillmentType || (() => {
       const loc = event?.cuisineDetails?.deliveryLocation || event?.location || '';
@@ -464,39 +488,709 @@ const WaveInvoiceModal = ({ invoice, onSave, onClose, guestCount = 100, isStanda
    const [fulfillmentType, setFulfillmentType] = useState<'delivery' | 'pickup'>(initialFulfillmentType);
    const [editableCustomerName, setEditableCustomerName] = useState(displayName);
 
+   const quickMenuCatalog = useMemo(() => {
+      const merged: { name: string; priceCents: number; category: string }[] = [];
+      const seen = new Set<string>();
+      const pushItem = (name: string, priceCents: number, category: string) => {
+         const key = name.toLowerCase().trim();
+         if (!key || seen.has(key)) return;
+         seen.add(key);
+         merged.push({ name, priceCents, category });
+      };
+      PREDEFINED_CUISINE_PRODUCTS.forEach(p => pushItem(p.name, Math.round(p.price * 100), p.category));
+      PREDEFINED_BAKERY_PRODUCTS.forEach(p => pushItem(p.name, Math.round(p.price * 100), p.category));
+      inventory.filter(i => i.type === 'product').forEach(i => pushItem(i.name, i.priceCents || 0, i.category || 'Catalog'));
+      return merged;
+   }, [inventory]);
+
    // Helper for currency formatting
-   const formatCurrency = (cents: number) => `${NAIRA_SYMBOL}${(cents / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })} `;
+   const formatCurrency = (cents: number) => `${NAIRA_SYMBOL}${(cents / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`;
 
-   const handlePrint = (capturedContent?: string) => {
-      const win = window.open('', '_blank');
-      if (!win) return;
-      win.document.title = `Invoice ${invoice.number}`;
-      const content = capturedContent || document.querySelector('.WaveInvoiceContent')?.innerHTML || '';
+   const escapeHtml = (value: string | number | undefined | null) =>
+      String(value ?? '')
+         .replace(/&/g, '&amp;')
+         .replace(/</g, '&lt;')
+         .replace(/>/g, '&gt;')
+         .replace(/"/g, '&quot;')
+         .replace(/'/g, '&#39;');
 
-      win.document.write(`<!DOCTYPE html>
+   const getLineEffectiveCents = (l: InvoiceLine) => {
+      const gross = (l.quantity || 0) * (l.unitPriceCents || 0);
+      if (l.manualPriceCents !== undefined && l.manualPriceCents !== null) {
+         return (l.quantity || 0) * l.manualPriceCents;
+      }
+      if (l.discountCents && l.discountCents > 0) {
+         return Math.max(0, gross - l.discountCents);
+      }
+      return gross;
+   };
+
+   const computeInvoiceSummary = () => {
+      const isExcludedFromTax = (desc: string) => {
+         if (!desc) return false;
+         const ldesc = desc.toLowerCase();
+         return ldesc.includes('transport') ||
+            ldesc.includes('logistic') ||
+            ldesc.includes('delivery') ||
+            ldesc.includes('menu card') ||
+            ldesc.includes('truck') ||
+            ldesc.includes('service') ||
+            ldesc.includes('rental');
+      };
+
+      const deliveryCents = editableLines.reduce((acc, l) => {
+         if (isExcludedFromTax(l.description)) {
+            return acc + getLineEffectiveCents(l);
+         }
+         return acc;
+      }, 0);
+
+      const isPickup = fulfillmentType === 'pickup';
+      const effectiveDeliveryCents = manualDeliveryCents !== undefined
+         ? manualDeliveryCents
+         : (isPickup ? 0 : deliveryCents);
+
+      const hasSections = editableLines.some(l => l.description.startsWith('[SECTION] '));
+
+      const standardSubtotal = editableLines.reduce((acc, l) => {
+         if (hasSections && !l.description.startsWith('[SECTION] ')) return acc;
+         return acc + (l.quantity * l.unitPriceCents);
+      }, 0);
+
+      const standardTaxableSubtotal = editableLines.reduce((acc, l) => {
+         if (hasSections && !l.description.startsWith('[SECTION] ')) return acc;
+         if (isExcludedFromTax(l.description)) return acc;
+         return acc + (l.quantity * l.unitPriceCents);
+      }, 0);
+
+      const standardSC = effectiveIsStandardFlow ? 0 : Math.round(standardTaxableSubtotal * taxFeatures.serviceChargeRate);
+      const standardVAT = effectiveIsStandardFlow ? 0 : Math.round((standardTaxableSubtotal + standardSC) * taxFeatures.vatRate);
+      const standardTotal = standardSubtotal + standardSC + standardVAT;
+
+      const rawEffectiveSubtotal = editableLines.reduce((acc, l) => {
+         if (hasSections && !l.description.startsWith('[SECTION] ')) return acc;
+         return acc + getLineEffectiveCents(l);
+      }, 0);
+      const safeOrderDiscount = Math.max(0, orderDiscountCents || 0);
+      const effectiveSubtotal = Math.max(0, rawEffectiveSubtotal - safeOrderDiscount);
+
+      const rawEffectiveTaxableSubtotal = editableLines.reduce((acc, l) => {
+         if (hasSections && !l.description.startsWith('[SECTION] ')) return acc;
+         if (isExcludedFromTax(l.description)) return acc;
+         return acc + getLineEffectiveCents(l);
+      }, 0);
+      const effectiveTaxableSubtotal = Math.max(0, rawEffectiveTaxableSubtotal - safeOrderDiscount);
+
+      const defaultSC = effectiveIsStandardFlow ? 0 : Math.round(effectiveTaxableSubtotal * taxFeatures.serviceChargeRate);
+      const effectiveSC = manualServiceChargeCents !== undefined ? manualServiceChargeCents : defaultSC;
+
+      const defaultVAT = effectiveIsStandardFlow ? 0 : Math.round((effectiveTaxableSubtotal + defaultSC) * taxFeatures.vatRate);
+      const effectiveVAT = manualVatCents !== undefined ? manualVatCents : defaultVAT;
+
+      const effectiveSubtotalNonDelivery = Math.max(0, effectiveSubtotal - deliveryCents);
+      const finalCalculatedTotal = effectiveSubtotalNonDelivery + effectiveDeliveryCents + effectiveSC + effectiveVAT;
+      const finalTotal = manualTotalOverride ?? finalCalculatedTotal;
+
+      const discount = Math.max(0, standardTotal - finalTotal);
+      const discountPercent = standardTotal > 0 ? (discount / standardTotal) * 100 : 0;
+      const hasDiscount = discount > 0;
+
+      return {
+         isPickup,
+         effectiveDeliveryCents,
+         standardSubtotal,
+         standardTotal,
+         effectiveSubtotal,
+         defaultSC,
+         effectiveSC,
+         defaultVAT,
+         effectiveVAT,
+         finalTotal,
+         discount,
+         discountPercent,
+         hasDiscount
+      };
+   };
+
+   const buildPrintInvoiceHTML = (overrideProformaMode?: boolean) => {
+      const proformaFlag = overrideProformaMode !== undefined ? overrideProformaMode : isProformaMode;
+      const summary = computeInvoiceSummary();
+      const banks = getInvoiceBankDetails(bankAccounts, org, isCuisineOrder || invoice);
+      const formatDate = (d?: string) => {
+         if (!d) return '-';
+         const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(d.trim());
+         const parsed = iso ? new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])) : new Date(d);
+         return isNaN(parsed.getTime()) ? '-' : parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      };
+      const resolvedLogo = org.logo
+         ? (org.logo.startsWith('http') || org.logo.startsWith('data:') ? org.logo : `${window.location.origin}${org.logo.startsWith('/') ? '' : '/'}${org.logo}`)
+         : '';
+      const fulfillmentTerm = industryConfig.nomenclature.fulfillment.fulfillmentTerm || 'order';
+      const slogan = industryConfig.nomenclature.fulfillment.portalSlogan || 'Excellence in every delivery.';
+      const scLabel = `Service Charge ${manualServiceChargeCents !== undefined ? '(Custom)' : (effectiveIsStandardFlow ? '(0%)' : `(${Math.round(taxFeatures.serviceChargeRate * 100)}%)`)}`;
+      const vatLabel = `VAT ${manualVatCents !== undefined ? '(Custom)' : (effectiveIsStandardFlow ? '(0%)' : `(${(taxFeatures.vatRate * 100).toFixed(1)}%)`)}`;
+
+      const rowsHtml = editableLines.length === 0
+         ? `<tr><td colspan="${showDiscountCol ? 5 : 4}" style="text-align:center;color:#94a3b8;font-style:italic;padding:16px 8px;">No items billed.</td></tr>`
+         : editableLines.map((line) => {
+            const isHeader = (line.description || '').startsWith('[SECTION] ');
+            const showPricing = !isCustomFlow || isHeader;
+            const desc = isHeader ? line.description.replace('[SECTION] ', '') : line.description;
+            const lineTotal = getLineEffectiveCents(line);
+            const grossTotal = line.quantity * line.unitPriceCents;
+            const effectiveUnitPrice = line.quantity > 0 ? Math.round(lineTotal / line.quantity) : line.unitPriceCents;
+            const hasLineDiscount = lineTotal < grossTotal;
+
+            return `
+               <tr class="${isHeader ? 'section-row' : ''}">
+                  <td class="col-desc">${isHeader ? `<span class="section-pill">Section</span> ` : ''}${escapeHtml(desc)}</td>
+                  <td class="col-qty">${escapeHtml(line.quantity)}</td>
+                  <td class="col-price ${hasLineDiscount ? 'strike' : ''}">${showPricing ? escapeHtml(formatCurrency(line.unitPriceCents)) : ''}</td>
+                  ${showDiscountCol ? `<td class="col-discount">${showPricing ? (hasLineDiscount ? escapeHtml(formatCurrency(effectiveUnitPrice)) : '-') : ''}</td>` : ''}
+                  <td class="col-amount">${showPricing ? escapeHtml(formatCurrency(lineTotal)) : ''}</td>
+               </tr>`;
+         }).join('');
+
+      const banksHtml = banks.map((acc) => `
+         <div class="bank-card">
+            <div class="bank-account-name">${escapeHtml(acc.name)}</div>
+            <div class="bank-row">
+               <span class="bank-name">${escapeHtml(acc.bank)}</span>
+               <span class="bank-number">${escapeHtml(acc.acc)}</span>
+            </div>
+         </div>
+      `).join('');
+
+      const showDeliveryRow = summary.effectiveDeliveryCents > 0 || summary.isPickup || manualDeliveryCents !== undefined;
+
+      return `<!DOCTYPE html>
 <html>
    <head>
-      <title>Invoice ${invoice.number}</title>
-      <base href="${window.location.origin}/" />
-      <script src="https://cdn.tailwindcss.com"></script>
+      <meta charset="utf-8" />
+      <title>Invoice ${escapeHtml(invoice.number)}</title>
       <style>
-         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
-         @page { size: auto; margin: 15mm; }
-         body { font-family: 'Inter', sans-serif; padding: 30px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-         .invoice-box { transform: rotate(-2deg); border: 2px solid #fb923c; color: #f97316; display: inline-block; padding: 5px 15px; font-weight: 900; letter-spacing: 0.1em; }
-         .no-print, button, .no-print * { display: none !important; }
-         textarea { border: none !important; resize: none !important; background: transparent !important; }
-         input { border: none !important; background: transparent !important; }
+         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+         @page { size: A4 portrait; margin: 10mm 12mm; }
+         * { box-sizing: border-box; }
+         body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            color: #0f172a;
+            font-size: 10.5px;
+            line-height: 1.4;
+            background: #ffffff;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+         }
+         .invoice-sheet {
+            width: 100%;
+            max-width: 190mm;
+            margin: 0 auto;
+         }
+         .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+         }
+         .logo-wrap img {
+            max-height: 46px;
+            max-width: 160px;
+            object-fit: contain;
+            display: block;
+         }
+         .logo-text {
+            font-size: 18px;
+            font-weight: 900;
+            font-style: italic;
+            letter-spacing: -0.03em;
+            color: #0f172a;
+         }
+         .company-meta {
+            text-align: right;
+         }
+         .company-name {
+            font-size: 12px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #0f172a;
+         }
+         .company-sub {
+            font-size: 9px;
+            color: #94a3b8;
+            font-weight: 600;
+         }
+         .brand-bar {
+            height: 3px;
+            width: 100%;
+            background: #fb923c;
+            margin-bottom: 14px;
+         }
+         .meta-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 20px;
+            margin-bottom: 16px;
+         }
+         .bill-to {
+            flex: 1;
+         }
+         .eyebrow {
+            font-size: 8.5px;
+            font-weight: 800;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            margin-bottom: 4px;
+         }
+         .customer-name {
+            font-size: 16px;
+            font-weight: 800;
+            color: #0f172a;
+            margin: 0 0 3px 0;
+         }
+         .customer-detail {
+            font-size: 10px;
+            color: #64748b;
+            margin: 1px 0;
+         }
+         .fulfillment-pill {
+            display: inline-block;
+            margin-top: 6px;
+            padding: 3px 8px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            font-size: 9.5px;
+            color: #475569;
+            font-weight: 600;
+         }
+         .fulfillment-pill strong {
+            color: #0f172a;
+         }
+         .invoice-meta {
+            text-align: right;
+            min-width: 220px;
+         }
+         .stamp {
+            display: inline-block;
+            border: 2px solid #fb923c;
+            border-radius: 7px;
+            padding: 4px 14px;
+            margin-bottom: 10px;
+            font-size: 14px;
+            font-weight: 900;
+            color: #f97316;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            transform: rotate(-1.5deg);
+         }
+         .meta-grid {
+            display: grid;
+            grid-template-columns: auto auto;
+            justify-content: end;
+            column-gap: 12px;
+            row-gap: 3px;
+            font-size: 9.5px;
+         }
+         .meta-label {
+            font-weight: 700;
+            color: #64748b;
+            text-align: right;
+         }
+         .meta-value {
+            font-weight: 700;
+            color: #0f172a;
+            text-align: right;
+         }
+         table.items {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 14px;
+         }
+         table.items thead {
+            display: table-header-group;
+         }
+         table.items th {
+            font-size: 8.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #64748b;
+            background: #f8fafc;
+            border-bottom: 1.5px solid #e2e8f0;
+            padding: 7px 8px;
+            text-align: left;
+            white-space: nowrap;
+         }
+         table.items td {
+            padding: 7px 8px;
+            border-bottom: 1px solid #f1f5f9;
+            font-size: 10px;
+            color: #1e293b;
+            vertical-align: top;
+         }
+         table.items tr {
+            break-inside: avoid;
+            page-break-inside: avoid;
+         }
+         table.items tr.section-row td {
+            background: #fff7ed;
+            font-weight: 800;
+            color: #0f172a;
+            border-top: 1px solid #fed7aa;
+            border-bottom: 1px solid #fed7aa;
+         }
+         .section-pill {
+            display: inline-block;
+            background: #fb923c;
+            color: #ffffff;
+            font-size: 7.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            padding: 1px 5px;
+            border-radius: 3px;
+            margin-right: 4px;
+         }
+         table.items th.col-qty, table.items td.col-qty { text-align: center; width: 46px; white-space: nowrap; }
+         table.items th.col-price, table.items td.col-price { text-align: right; width: 105px; white-space: nowrap; color: #475569; }
+         table.items th.col-discount, table.items td.col-discount { text-align: right; width: 105px; white-space: nowrap; color: #ea580c; font-weight: 700; }
+         table.items th.col-amount, table.items td.col-amount { text-align: right; width: 112px; white-space: nowrap; font-weight: 700; color: #0f172a; }
+         td.strike { text-decoration: line-through; color: #94a3b8 !important; }
+
+         /* Totals Section FIRST (immediately after line items) */
+         .totals-wrap {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 14px;
+            break-inside: avoid;
+            page-break-inside: avoid;
+         }
+         .totals-box {
+            width: 265px;
+         }
+         .total-line {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 3px 0;
+            font-size: 10px;
+            color: #475569;
+         }
+         .total-line-label {
+            font-size: 8.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #64748b;
+         }
+         .total-line-val {
+            font-weight: 700;
+            color: #0f172a;
+         }
+         .discount-line {
+            background: #f0fdf4;
+            color: #15803d;
+            padding: 3px 6px;
+            border-radius: 4px;
+            margin-top: 3px;
+         }
+         .grand-total-card {
+            margin-top: 7px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 10px 14px;
+            text-align: right;
+         }
+         .grand-total-label {
+            font-size: 8.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: #64748b;
+            margin-bottom: 3px;
+         }
+         .grand-total-amount {
+            font-size: 20px;
+            font-weight: 900;
+            color: ${isPurchase ? '#e11d48' : '#0f172a'};
+            line-height: 1.15;
+         }
+         .save-note {
+            font-size: 8.5px;
+            font-weight: 700;
+            color: #16a34a;
+            text-transform: uppercase;
+            margin-top: 3px;
+         }
+
+         /* Payment Info & Bank Details STRICTLY AFTER Totals */
+         .payment-section {
+            border-top: 1.5px solid #fb923c;
+            padding-top: 12px;
+            margin-bottom: 12px;
+            break-inside: avoid;
+            page-break-inside: avoid;
+         }
+         .payment-title {
+            font-size: 11.5px;
+            font-weight: 800;
+            color: #0f172a;
+            margin: 0 0 3px 0;
+         }
+         .payment-note {
+            font-size: 9.5px;
+            color: #64748b;
+            margin: 0 0 8px 0;
+         }
+         .payment-note strong {
+            color: #0f172a;
+         }
+         .bank-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+         }
+         .bank-label {
+            font-size: 9.5px;
+            font-weight: 800;
+            text-decoration: underline;
+            color: #0f172a;
+         }
+         .tin-badge {
+            font-size: 8.5px;
+            font-weight: 700;
+            color: #64748b;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            padding: 2px 6px;
+            border-radius: 4px;
+         }
+         .bank-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+         }
+         .bank-card {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 7px 10px;
+         }
+         .bank-account-name {
+            font-size: 8.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            color: #1e293b;
+            margin-bottom: 2px;
+         }
+         .bank-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+         }
+         .bank-name {
+            font-size: 9.5px;
+            color: #64748b;
+         }
+         .bank-number {
+            font-size: 10px;
+            font-weight: 800;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            color: #0f172a;
+         }
+
+         .terms-section {
+            margin-bottom: 14px;
+            break-inside: avoid;
+            page-break-inside: avoid;
+         }
+         .terms-block {
+            margin-bottom: 7px;
+         }
+         .terms-title {
+            font-size: 9.5px;
+            font-weight: 800;
+            color: #0f172a;
+            margin: 0 0 2px 0;
+         }
+         .terms-text {
+            font-size: 8.5px;
+            color: #64748b;
+            line-height: 1.45;
+            margin: 0;
+         }
+         .footer-bar {
+            background: #f97316;
+            color: #ffffff;
+            text-align: center;
+            padding: 8px 14px;
+            border-radius: 4px;
+            font-size: 10.5px;
+            font-weight: 700;
+            font-style: italic;
+            font-family: Georgia, 'Times New Roman', serif;
+            break-inside: avoid;
+            page-break-inside: avoid;
+         }
       </style>
    </head>
    <body>
-      ${content}
+      <div class="invoice-sheet">
+         <div class="header">
+            <div class="logo-wrap">
+               ${resolvedLogo
+                  ? `<img src="${escapeHtml(resolvedLogo)}" alt="${escapeHtml(displayOrgName)}" />`
+                  : `<div class="logo-text">${escapeHtml(displayOrgName)}</div>`}
+            </div>
+            <div class="company-meta">
+               <div class="company-name">${escapeHtml(displayOrgName)}</div>
+               <div class="company-sub">Official Invoice</div>
+            </div>
+         </div>
+
+         <div class="brand-bar"></div>
+
+         <div class="meta-row">
+            <div class="bill-to">
+               <div class="eyebrow">Bill To</div>
+               <h1 class="customer-name">${escapeHtml(editableCustomerName || 'Valued Customer')}</h1>
+               ${editableCustomerEmail ? `<div class="customer-detail">${escapeHtml(editableCustomerEmail)}</div>` : ''}
+               <div class="customer-detail">${escapeHtml(editableCustomerAddress || 'Address on file')}</div>
+               <div class="fulfillment-pill">Fulfillment: <strong>${summary.isPickup ? 'Pickup (Self Collection)' : 'Standard Delivery'}</strong></div>
+            </div>
+            <div class="invoice-meta">
+               <div class="stamp">${proformaFlag ? 'PRO-FORMA' : 'INVOICE'}</div>
+               <div class="meta-grid">
+                  <span class="meta-label">Invoice Number:</span>
+                  <span class="meta-value">${escapeHtml(invoice.number)}</span>
+                  <span class="meta-label">Invoice Date:</span>
+                  <span class="meta-value">${escapeHtml(formatDate(editableInvoiceDate))}</span>
+                  <span class="meta-label">Fulfillment Date:</span>
+                  <span class="meta-value">${escapeHtml(formatDate(editableFulfillmentDate))}</span>
+                  <span class="meta-label">Payment Due:</span>
+                  <span class="meta-value">${escapeHtml(editableDueDate ? formatDate(editableDueDate) : 'On Receipt')}</span>
+               </div>
+            </div>
+         </div>
+
+         <table class="items">
+            <thead>
+               <tr>
+                  <th class="col-desc">Items</th>
+                  <th class="col-qty">Qty</th>
+                  <th class="col-price">Unit Price</th>
+                  ${showDiscountCol ? '<th class="col-discount">Discount Price</th>' : ''}
+                  <th class="col-amount">Amount</th>
+               </tr>
+            </thead>
+            <tbody>
+               ${rowsHtml}
+            </tbody>
+         </table>
+
+         <div class="totals-wrap">
+            <div class="totals-box">
+               <div class="total-line">
+                  <span class="total-line-label">Subtotal</span>
+                  <span class="total-line-val">${escapeHtml(formatCurrency(summary.effectiveSubtotal))}</span>
+               </div>
+               ${showDeliveryRow ? `
+               <div class="total-line">
+                  <span class="total-line-label">Delivery / Logistics</span>
+                  <span class="total-line-val">${summary.effectiveDeliveryCents > 0 ? escapeHtml(formatCurrency(summary.effectiveDeliveryCents)) : (summary.isPickup ? `${NAIRA_SYMBOL}0.00 (Pickup)` : escapeHtml(formatCurrency(0)))}</span>
+               </div>` : ''}
+               <div class="total-line">
+                  <span class="total-line-label">${escapeHtml(scLabel)}</span>
+                  <span class="total-line-val">${escapeHtml(formatCurrency(summary.effectiveSC))}</span>
+               </div>
+               <div class="total-line">
+                  <span class="total-line-label">${escapeHtml(vatLabel)}</span>
+                  <span class="total-line-val">${escapeHtml(formatCurrency(summary.effectiveVAT))}</span>
+               </div>
+               ${summary.hasDiscount ? `
+               <div class="total-line">
+                  <span class="total-line-label">Standard Total</span>
+                  <span class="total-line-val" style="text-decoration:line-through;color:#94a3b8;">${escapeHtml(formatCurrency(summary.standardTotal))}</span>
+               </div>
+               <div class="total-line discount-line">
+                  <span class="total-line-label" style="color:#15803d;">Total Discount (${summary.discountPercent.toFixed(1)}%)</span>
+                  <span class="total-line-val" style="color:#15803d;">-${escapeHtml(formatCurrency(summary.discount))}</span>
+               </div>` : ''}
+               <div class="grand-total-card">
+                  <div class="grand-total-label">Total Amount Due</div>
+                  <div class="grand-total-amount">${escapeHtml(formatCurrency(summary.finalTotal))}</div>
+                  ${summary.hasDiscount ? `<div class="save-note">You Save ${escapeHtml(formatCurrency(summary.discount))}</div>` : ''}
+               </div>
+            </div>
+         </div>
+
+         <div class="payment-section">
+            <h3 class="payment-title">Payment Information</h3>
+            <p class="payment-note">
+               Thank you for your patronage. Please make all payment transfers to:
+               <strong>${escapeHtml((displayOrgName || 'The Organization').toUpperCase())}</strong>
+            </p>
+            <div class="bank-header">
+               <span class="bank-label">Bank Details:</span>
+               ${org.firs_tin ? `<span class="tin-badge">TIN: ${escapeHtml(org.firs_tin)}</span>` : ''}
+            </div>
+            <div class="bank-grid">
+               ${banksHtml}
+            </div>
+         </div>
+
+         <div class="terms-section">
+            <div class="terms-block">
+               <h4 class="terms-title">Terms and Conditions:</h4>
+               <p class="terms-text">
+                  Initial deposit of 90% is to be paid before the ${escapeHtml(fulfillmentTerm)} and balance payable immediately after the ${escapeHtml(fulfillmentTerm)}.
+                  Cancellation of ${escapeHtml(fulfillmentTerm)} will result to only a 70% refund of initial deposit made.
+               </p>
+            </div>
+            <div class="terms-block">
+               <h4 class="terms-title">Disclaimer:</h4>
+               <p class="terms-text">
+                  In the event of cancellation of ${escapeHtml(fulfillmentTerm)}, it should be communicated to our contact person 48 hours before the ${escapeHtml(fulfillmentTerm)}. Failure to do so will mean that initial deposit made has been forfeited.
+               </p>
+            </div>
+         </div>
+
+         <div class="footer-bar">${escapeHtml(slogan)}</div>
+      </div>
+      <script>
+         (function() {
+            var printed = false;
+            function triggerPrint() {
+               if (printed) return;
+               printed = true;
+               window.focus();
+               window.print();
+            }
+            window.addEventListener('load', function() {
+               setTimeout(triggerPrint, 200);
+            });
+            setTimeout(triggerPrint, 1200);
+         })();
+      </script>
    </body>
-</html>`);
+</html>`;
+   };
+
+   const handlePrint = (preRenderedHtml?: string) => {
+      const win = window.open('', '_blank');
+      if (!win) return;
+      const html = preRenderedHtml || buildPrintInvoiceHTML();
+      win.document.open();
+      win.document.write(html);
       win.document.close();
-      setTimeout(() => {
-         win.print();
-      }, 500);
    };
 
    const [isShareMenuOpen, setIsShareMenuOpen] = useState(false);
@@ -515,10 +1209,35 @@ const WaveInvoiceModal = ({ invoice, onSave, onClose, guestCount = 100, isStanda
    }, [isShareMenuOpen]);
 
    const handleShareLink = async () => {
-      const url = `${window.location.origin} /#/invoice / ${invoice.id} `;
+      const url = `${window.location.origin}/#/invoice/${invoice.id}`;
       await navigator.clipboard.writeText(url);
       alert("Invoice link copied to clipboard!");
       setIsShareMenuOpen(false);
+   };
+
+   const buildLivePdfInvoice = (standardCategory: string) => {
+      const summary = computeInvoiceSummary();
+      return {
+         ...invoice,
+         date: editableInvoiceDate,
+         dueDate: editableDueDate,
+         customerName: editableCustomerName,
+         lines: editableLines,
+         fulfillmentType,
+         fulfillmentDate: editableFulfillmentDate,
+         manualDeliveryCents,
+         manualServiceChargeCents,
+         manualVatCents,
+         manualSetPriceCents: manualTotalOverride,
+         orderDiscountCents: orderDiscountCents > 0 ? orderDiscountCents : undefined,
+         subtotalCents: summary.effectiveSubtotal,
+         standardTotalCents: summary.standardTotal,
+         discountCents: summary.discount,
+         serviceChargeCents: summary.effectiveSC,
+         vatCents: summary.effectiveVAT,
+         totalCents: summary.finalTotal,
+         category: isStandardFlow ? standardCategory : (invoice.category || 'Custom')
+      };
    };
 
    const handleDownloadPDF = async () => {
@@ -526,7 +1245,7 @@ const WaveInvoiceModal = ({ invoice, onSave, onClose, guestCount = 100, isStanda
       const { contacts } = useDataStore.getState();
       const customer = contacts.find(c => c.id === invoice.contactId);
 
-      const pdfInvoice = { ...invoice, category: isStandardFlow ? (industryConfig.nomenclature.fulfillment.standardOrders) : (invoice.category || 'Custom') };
+      const pdfInvoice = buildLivePdfInvoice(industryConfig.nomenclature.fulfillment.standardOrders);
       await generateInvoicePDF(pdfInvoice, customer, settings, { save: true });
       setIsShareMenuOpen(false);
    };
@@ -537,7 +1256,7 @@ const WaveInvoiceModal = ({ invoice, onSave, onClose, guestCount = 100, isStanda
          const { contacts } = useDataStore.getState();
          const customer = contacts.find(c => c.id === invoice.contactId);
 
-         const pdfInvoice = { ...invoice, category: isStandardFlow ? 'Standard' : (invoice.category || 'Custom') };
+         const pdfInvoice = buildLivePdfInvoice('Standard');
          const doc = await generateInvoicePDF(pdfInvoice, customer, settings, { save: false, returnDoc: true }) as any;
          const pdfBlob = doc.output('blob');
          const file = new File([pdfBlob], `Invoice - ${invoice.number}.pdf`, { type: 'application/pdf' });
@@ -564,33 +1283,22 @@ const WaveInvoiceModal = ({ invoice, onSave, onClose, guestCount = 100, isStanda
    };
 
    const handleCopyShareText = async () => {
-      const { settings } = useSettingsStore.getState();
-      const subtotal = editableLines.reduce((acc, l) => {
-         if (isCustomFlow && !l.description.startsWith('[SECTION] ')) return acc;
-         const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null) ? l.manualPriceCents : l.unitPriceCents;
-         return acc + (l.quantity * price);
-      }, 0);
-
-      const isStandard = effectiveIsStandardFlow;
-      const sc = isStandard ? 0 : Math.round(subtotal * taxFeatures.serviceChargeRate);
-      const vat = isStandard ? 0 : Math.round((subtotal + sc) * taxFeatures.vatRate);
-      const total = subtotal + sc + vat;
-      const finalTotal = manualTotalOverride ?? total;
-
-      const banks = getInvoiceBankDetails(bankAccounts, org);
+      const summary = computeInvoiceSummary();
+      const banks = getInvoiceBankDetails(bankAccounts, org, isCuisineOrder || invoice);
       const bankDetailsText = banks.map(acc => `${acc.bank} (${acc.name}): ${acc.acc}`).join('\n');
 
-      const summary = `
+      const shareText = `
 *INVOICE SUMMARY: ${invoice.number}*
-Customer: ${displayName}
-Date: ${new Date(invoice.date).toLocaleDateString('en-GB')}
-Due: ${new Date(invoice.dueDate || invoice.date).toLocaleDateString('en-GB')}
+Customer: ${editableCustomerName}
+Date: ${new Date(editableInvoiceDate).toLocaleDateString('en-GB')}
+Fulfillment Date: ${new Date(editableFulfillmentDate).toLocaleDateString('en-GB')}
+Due: ${new Date(editableDueDate || editableInvoiceDate).toLocaleDateString('en-GB')}
 
 *FEES:*
-Subtotal: ${NAIRA_SYMBOL}${(subtotal / 100).toLocaleString()}
-Service Charge: ${NAIRA_SYMBOL}${(sc / 100).toLocaleString()}
-VAT: ${NAIRA_SYMBOL}${(vat / 100).toLocaleString()}
-*TOTAL DUE: ${NAIRA_SYMBOL}${(finalTotal / 100).toLocaleString()}*
+Subtotal: ${NAIRA_SYMBOL}${(summary.standardSubtotal / 100).toLocaleString()}${summary.hasDiscount ? `\nDiscount: -${NAIRA_SYMBOL}${(summary.discount / 100).toLocaleString()}` : ''}${summary.effectiveDeliveryCents > 0 ? `\nDelivery: ${NAIRA_SYMBOL}${(summary.effectiveDeliveryCents / 100).toLocaleString()}` : ''}
+Service Charge: ${NAIRA_SYMBOL}${(summary.effectiveSC / 100).toLocaleString()}
+VAT: ${NAIRA_SYMBOL}${(summary.effectiveVAT / 100).toLocaleString()}
+*TOTAL DUE: ${NAIRA_SYMBOL}${(summary.finalTotal / 100).toLocaleString()}*
 
 *BANK DETAILS:*
 ${bankDetailsText}
@@ -598,7 +1306,7 @@ ${bankDetailsText}
 Link: ${window.location.origin}/#/invoice/${invoice.id}
       `.trim();
 
-      await navigator.clipboard.writeText(summary);
+      await navigator.clipboard.writeText(shareText);
       alert("Professional invoice summary copied to clipboard!");
       setIsShareMenuOpen(false);
    };
@@ -606,8 +1314,21 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
    const handleLineChange = (idx: number, field: keyof InvoiceLine, value: any) => {
       const newLines = [...editableLines];
       // Preserve SECTION marker if editing description of a header
-      if (field === 'description' && newLines[idx].description.startsWith('[SECTION] ')) {
-         newLines[idx] = { ...newLines[idx], [field]: `[SECTION] ${value} ` };
+      if (field === 'description') {
+         const isSec = newLines[idx].description.startsWith('[SECTION] ');
+         const matchedMenu = !isSec ? quickMenuCatalog.find(m => m.name === value) : undefined;
+         if (isSec) {
+            newLines[idx] = { ...newLines[idx], description: `[SECTION] ${value}` };
+         } else if (matchedMenu) {
+            newLines[idx] = {
+               ...newLines[idx],
+               description: matchedMenu.name,
+               unitPriceCents: matchedMenu.priceCents > 0 ? matchedMenu.priceCents : newLines[idx].unitPriceCents,
+               category: matchedMenu.category
+            };
+         } else {
+            newLines[idx] = { ...newLines[idx], description: value };
+         }
       } else {
          newLines[idx] = { ...newLines[idx], [field]: value };
       }
@@ -729,30 +1450,59 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
       setEditableLines(editableLines.filter((_, i) => i !== idx));
    };
 
+   const buildEditMeta = () => ({
+      date: editableInvoiceDate,
+      dueDate: editableDueDate,
+      eventDate: editableFulfillmentDate,
+      deliveryLocation: editableCustomerAddress,
+      customerEmail: editableCustomerEmail,
+      orderDiscountCents
+   });
+
    const handleFinalize = async () => {
       setIsFinalizing(true);
       try {
-         await finalizeInvoice(invoice.id, editableLines, manualTotalOverride, eventId, editableCustomerName, manualDeliveryCents, manualServiceChargeCents, manualVatCents, fulfillmentType);
+         const summary = computeInvoiceSummary();
+         await finalizeInvoice(
+            invoice.id,
+            editableLines,
+            manualTotalOverride,
+            eventId,
+            editableCustomerName,
+            manualDeliveryCents,
+            manualServiceChargeCents,
+            manualVatCents,
+            fulfillmentType,
+            buildEditMeta()
+         );
          setIsFinalizing(false);
 
          // Help the UI reflect the change before the print snapshot
          setIsProformaMode(false);
 
-         // CRITICAL: Capture the content while the modal is STILL mounted.
-         // Calling handlePrint inside a setTimeout after onSave (unmounting) is a race condition.
-         const capturedContent = document.querySelector('.WaveInvoiceContent')?.innerHTML || '';
+         // Build clean finalized print HTML while state & modal are still mounted
+         const finalizedPrintHtml = buildPrintInvoiceHTML(false);
 
          // Trigger print/PDF generation automatically
-         setTimeout(() => handlePrint(capturedContent), 300);
+         setTimeout(() => handlePrint(finalizedPrintHtml), 300);
 
          onSave({
             ...invoice,
+            date: editableInvoiceDate,
+            dueDate: editableDueDate,
+            fulfillmentDate: editableFulfillmentDate,
+            customerName: editableCustomerName,
             lines: editableLines,
             status: InvoiceStatus.UNPAID,
             manualDeliveryCents,
             manualServiceChargeCents,
             manualVatCents,
-            fulfillmentType
+            fulfillmentType,
+            orderDiscountCents: orderDiscountCents > 0 ? orderDiscountCents : undefined,
+            discountCents: summary.discount,
+            standardTotalCents: summary.standardTotal,
+            subtotalCents: summary.effectiveSubtotal,
+            totalCents: summary.finalTotal
          });
       } catch (err) {
          console.error("Failed to finalize proforma", err);
@@ -763,11 +1513,46 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
    };
 
    const handleSaveEdits = async () => {
+      setIsSavingEdits(true);
       try {
-         await updateInvoiceLines(invoice.id, editableLines, manualTotalOverride, effectiveIsStandardFlow, eventId, editableCustomerName, manualDeliveryCents, manualServiceChargeCents, manualVatCents, fulfillmentType);
+         const summary = computeInvoiceSummary();
+         await updateInvoiceLines(
+            invoice.id,
+            editableLines,
+            manualTotalOverride,
+            effectiveIsStandardFlow,
+            eventId,
+            editableCustomerName,
+            manualDeliveryCents,
+            manualServiceChargeCents,
+            manualVatCents,
+            fulfillmentType,
+            buildEditMeta()
+         );
+         onSave({
+            ...invoice,
+            date: editableInvoiceDate,
+            dueDate: editableDueDate,
+            fulfillmentDate: editableFulfillmentDate,
+            customerName: editableCustomerName,
+            lines: editableLines,
+            manualSetPriceCents: manualTotalOverride,
+            manualDeliveryCents,
+            manualServiceChargeCents,
+            manualVatCents,
+            fulfillmentType,
+            orderDiscountCents: orderDiscountCents > 0 ? orderDiscountCents : undefined,
+            discountCents: summary.discount,
+            standardTotalCents: summary.standardTotal,
+            subtotalCents: summary.effectiveSubtotal,
+            totalCents: summary.finalTotal
+         });
          onClose();
       } catch (err) {
          console.error("Failed to save edits", err);
+         alert("Could not save invoice edits. Please check your connection and try again.");
+      } finally {
+         setIsSavingEdits(false);
       }
    };
 
@@ -805,21 +1590,44 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                   {/* Bill To */}
                   <div className="flex-1">
                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">BILL TO</p>
-                     <div className="space-y-1">
-                        <input 
+                     <div className="space-y-1.5">
+                        <input
                            type="text"
-                           className="text-xl font-bold text-slate-900 bg-transparent border-none outline-none focus:ring-1 focus:ring-blue-100 p-1 w-full -ml-1 cursor-text"
+                           disabled={!canEdit}
+                           className={`text-xl font-bold text-slate-900 bg-transparent border border-transparent rounded p-1 w-full -ml-1 ${canEdit ? 'hover:border-slate-200 focus:border-orange-400 focus:bg-slate-50 cursor-text' : 'cursor-default'} outline-none`}
                            value={editableCustomerName}
                            onChange={(e) => setEditableCustomerName(e.target.value)}
                            placeholder="Customer Name"
                         />
-                        <p className="text-sm text-slate-500">{displayEmail}</p>
-                        <p className="text-sm text-slate-500 max-w-[200px]">{displayAddress}</p>
+                        {canEdit ? (
+                           <>
+                              <input
+                                 type="email"
+                                 className="text-sm text-slate-600 bg-slate-50 border border-slate-200 focus:border-orange-400 rounded-lg px-2.5 py-1 w-full max-w-xs outline-none"
+                                 value={editableCustomerEmail}
+                                 onChange={(e) => setEditableCustomerEmail(e.target.value)}
+                                 placeholder="Customer email (optional)"
+                              />
+                              <input
+                                 type="text"
+                                 className="text-sm text-slate-600 bg-slate-50 border border-slate-200 focus:border-orange-400 rounded-lg px-2.5 py-1 w-full max-w-xs outline-none"
+                                 value={editableCustomerAddress}
+                                 onChange={(e) => setEditableCustomerAddress(e.target.value)}
+                                 placeholder="Delivery address"
+                              />
+                           </>
+                        ) : (
+                           <>
+                              {editableCustomerEmail && <p className="text-sm text-slate-500">{editableCustomerEmail}</p>}
+                              <p className="text-sm text-slate-500 max-w-[240px]">{editableCustomerAddress || 'Address on file'}</p>
+                           </>
+                        )}
                         <div className="mt-2">
                            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-700 text-xs font-semibold rounded-lg shadow-sm focus-within:ring-2 focus-within:ring-orange-400 transition-all">
                               <span>{fulfillmentType === 'pickup' ? '🛍️' : '🚚'}</span>
                               <span className="text-slate-500 font-bold">Fulfillment:</span>
                               <select
+                                 disabled={!canEdit}
                                  value={fulfillmentType}
                                  onChange={(e) => {
                                     const val = e.target.value as 'delivery' | 'pickup';
@@ -828,7 +1636,7 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                                        setManualDeliveryCents(0);
                                     }
                                  }}
-                                 className="bg-transparent border-none text-slate-800 font-bold text-xs focus:ring-0 focus:outline-none p-0 cursor-pointer pr-1"
+                                 className="bg-transparent border-none text-slate-800 font-bold text-xs focus:ring-0 focus:outline-none p-0 cursor-pointer pr-1 disabled:cursor-default"
                               >
                                  <option value="delivery">Standard Delivery</option>
                                  <option value="pickup">Pickup (Self Collection)</option>
@@ -841,27 +1649,57 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                   {/* Invoice Meta */}
                   <div className="w-full md:flex-[0.8] flex flex-col items-center md:items-end">
                      {/* Orange Invoice Box */}
-                     <div className="border-2 border-orange-400 px-4 md:px-6 py-2 rounded-lg mb-4 md:mb-6 transform md:-rotate-2">
+                     <div className="border-2 border-orange-400 px-4 md:px-6 py-2 rounded-lg mb-3 transform md:-rotate-2">
                         <span className="text-xl md:text-2xl font-black text-orange-500 uppercase tracking-widest text-opacity-80">
                            {isProformaMode ? 'PRO-FORMA' : 'INVOICE'}
                         </span>
                      </div>
+                     <div className={`no-print mb-3 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${isOrderCompleted ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                        {isOrderCompleted ? 'Order Completed · Locked' : (canEdit ? 'Editing Active (Editable Until Completed)' : 'Preview Mode · Click Edit to Modify')}
+                     </div>
 
                      {/* Details Grid */}
-                     <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-right">
+                     <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 items-center text-right">
                         <span className="text-xs font-bold text-slate-500">Invoice Number:</span>
                         <span className="text-xs font-bold text-slate-900">{invoice.number}</span>
 
                         <span className="text-xs font-bold text-slate-500">Invoice Date:</span>
-                        <span className="text-xs font-bold text-slate-900">{invoice.date ? new Date(invoice.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}</span>
+                        {canEdit ? (
+                           <input
+                              type="date"
+                              value={editableInvoiceDate}
+                              onChange={e => setEditableInvoiceDate(e.target.value)}
+                              className="text-xs font-bold text-slate-900 bg-slate-50 border border-slate-200 focus:border-orange-400 rounded px-2 py-1 text-right outline-none"
+                           />
+                        ) : (
+                           <span className="text-xs font-bold text-slate-900">{editableInvoiceDate ? new Date(editableInvoiceDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}</span>
+                        )}
 
                         <span className="text-xs font-bold text-slate-500">Fulfillment Date:</span>
-                        <span className="text-xs font-bold text-slate-900">{fulfillmentDate ? new Date(fulfillmentDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}</span>
+                        {canEdit ? (
+                           <input
+                              type="date"
+                              value={editableFulfillmentDate}
+                              onChange={e => setEditableFulfillmentDate(e.target.value)}
+                              className="text-xs font-bold text-slate-900 bg-slate-50 border border-slate-200 focus:border-orange-400 rounded px-2 py-1 text-right outline-none"
+                           />
+                        ) : (
+                           <span className="text-xs font-bold text-slate-900">{editableFulfillmentDate ? new Date(editableFulfillmentDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}</span>
+                        )}
 
                         <span className="text-xs font-bold text-slate-500">Payment Due:</span>
-                        <span className="text-xs font-bold text-slate-900">
-                           {invoice.date ? new Date(invoice.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'On Receipt'}
-                        </span>
+                        {canEdit ? (
+                           <input
+                              type="date"
+                              value={editableDueDate}
+                              onChange={e => setEditableDueDate(e.target.value)}
+                              className="text-xs font-bold text-slate-900 bg-slate-50 border border-slate-200 focus:border-orange-400 rounded px-2 py-1 text-right outline-none"
+                           />
+                        ) : (
+                           <span className="text-xs font-bold text-slate-900">
+                              {editableDueDate ? new Date(editableDueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'On Receipt'}
+                           </span>
+                        )}
                      </div>
                   </div>
                </div>
@@ -881,6 +1719,12 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                      <span className="text-[10px] font-black text-slate-400 uppercase text-right">TOTAL</span>
                   </div>
 
+                  <datalist id="wave-invoice-menu-catalog">
+                     {quickMenuCatalog.map((m, mIdx) => (
+                        <option key={mIdx} value={m.name}>{m.category} — {m.priceCents > 0 ? `${NAIRA_SYMBOL}${(m.priceCents / 100).toLocaleString()}` : 'Price on Request'}</option>
+                     ))}
+                  </datalist>
+
                   <div className="space-y-4">
                      {editableLines.length === 0 ? (
                         <p className="text-center text-sm text-slate-300 italic py-4">No items billed.</p>
@@ -891,15 +1735,21 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
 
                            // Show Pricing IF: Not Custom Cake Mode OR It *IS* a Header row
                            const showPricing = !isCustomFlow || isHeader;
+                           const lineEffectiveTotal = getLineEffectiveCents(line);
+                           const lineGrossTotal = line.quantity * line.unitPriceCents;
+                           const hasLineDiscount = lineEffectiveTotal < lineGrossTotal;
+                           const effectiveUnitPrice = line.quantity > 0 ? Math.round(lineEffectiveTotal / line.quantity) : line.unitPriceCents;
+
                            return (
                               <div key={idx} className={`flex flex-col md:grid ${showDiscountCol ? 'grid-cols-[2.8fr_0.5fr_1fr_1.2fr_1.5fr]' : 'grid-cols-[3.5fr_1fr_1.2fr_1.3fr]'} items-start text-xs group relative gap-3 md:gap-10 border-slate-50 ${isHeader ? 'bg-orange-50/50 -mx-4 px-4 py-3 md:py-2 mb-2 mt-2 rounded-lg border border-orange-100' : ''} `}>
-                                 {isProformaMode ? (
+                                 {canEdit ? (
                                     <>
                                        {/* Description (Top on Mobile, First Col on Desktop) */}
                                        <div className="flex items-center gap-2 pr-4 flex-1 w-full">
                                           <button
                                              onClick={() => removeLineItem(idx)}
-                                             className="no-print p-1 text-rose-500 hover:bg-rose-50 rounded transition-all md:opacity-0 md:group-hover:opacity-100 flex-shrink-0"
+                                             className="no-print p-1 text-rose-500 hover:bg-rose-50 rounded transition-all flex-shrink-0"
+                                             title="Remove line item"
                                           >
                                              <Trash2 size={12} />
                                           </button>
@@ -912,10 +1762,11 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                                                 {isHeader ? 'Section' : 'Itemized'}
                                              </button>
                                           )}
-                                          <textarea
-                                             rows={isHeader ? 1 : 2}
-                                             className={`flex-1 bg-slate-50 border-none focus:ring-1 focus:ring-orange-400 rounded px-2 py-1.5 text-slate-800 font-medium whitespace-normal break-words resize-none ${isHeader ? 'font-black uppercase tracking-wide bg-transparent text-lg overflow-hidden' : isCustomFlow ? 'text-xs' : ''} `}
-                                             placeholder="Item description"
+                                          <input
+                                             type="text"
+                                             list={!isHeader ? "wave-invoice-menu-catalog" : undefined}
+                                             className={`flex-1 bg-slate-50 border border-slate-200 focus:border-orange-400 rounded px-2.5 py-1.5 text-slate-800 font-medium outline-none ${isHeader ? 'font-black uppercase tracking-wide bg-transparent text-base' : isCustomFlow ? 'text-xs' : ''} `}
+                                             placeholder="Select Christmas/Menu item or type description..."
                                              value={isHeader ? line.description.replace('[SECTION] ', '') : line.description}
                                              onChange={e => handleLineChange(idx, 'description', e.target.value)}
                                           />
@@ -927,7 +1778,7 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                                              <label className="md:hidden text-[8px] font-black text-slate-400 uppercase mb-1">{isHeader ? 'Qty/Guests' : 'Quantity'}</label>
                                              <input
                                                 type="number"
-                                                className={`w-full bg-slate-50 border-none focus:ring-1 focus:ring-orange-400 rounded px-2 py-1 text-slate-600 text-center ${isHeader ? 'font-black text-slate-900' : ''}`}
+                                                className={`w-full bg-slate-50 border border-slate-200 focus:border-orange-400 rounded px-2 py-1 text-slate-700 text-center outline-none ${isHeader ? 'font-black text-slate-900' : ''}`}
                                                 value={line.quantity}
                                                 onFocus={e => e.target.select()}
                                                 onChange={e => handleLineChange(idx, 'quantity', parseInt(e.target.value) || 0)}
@@ -937,11 +1788,11 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                                           <div className="flex flex-col md:block">
                                              <label className="md:hidden text-[8px] font-black text-slate-400 uppercase mb-1">Unit Price</label>
                                              {showPricing ? (
-                                                <div className="flex items-center bg-slate-50 rounded px-2 py-1 md:ml-auto">
+                                                <div className="flex items-center bg-slate-50 border border-slate-200 focus-within:border-orange-400 rounded px-2 py-1 md:ml-auto">
                                                    <span className="text-[10px] text-slate-400 mr-1">{NAIRA_SYMBOL}</span>
                                                    <input
                                                       type="number"
-                                                      className={`w-full md:w-20 bg-transparent border-none focus:ring-0 p-0 text-right ${line.manualPriceCents !== undefined && line.manualPriceCents !== line.unitPriceCents ? 'text-slate-400 line-through decoration-slate-300' : 'text-slate-600'} ${isHeader ? 'font-black text-slate-900' : ''}`}
+                                                      className={`w-full md:w-20 bg-transparent border-none focus:ring-0 p-0 text-right outline-none ${hasLineDiscount ? 'text-slate-400 line-through decoration-slate-300' : 'text-slate-700'} ${isHeader ? 'font-black text-slate-900' : ''}`}
                                                       value={line.unitPriceCents / 100}
                                                       onFocus={e => e.target.select()}
                                                       onChange={e => handleLineChange(idx, 'unitPriceCents', Math.round((parseFloat(e.target.value) || 0) * 100))}
@@ -954,16 +1805,23 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                                              <div className="flex flex-col md:block">
                                                 <label className="md:hidden text-[8px] font-black text-orange-400 uppercase mb-1">Discount Price</label>
                                                 {showPricing ? (
-                                                   <div className="flex items-center bg-orange-50/50 rounded px-2 py-1 md:ml-auto border border-orange-100 focus-within:ring-1 focus-within:ring-orange-400">
-                                                      <span className="text-[10px] text-orange-300 mr-1">{NAIRA_SYMBOL}</span>
+                                                   <div className="flex items-center bg-orange-50/50 rounded px-2 py-1 md:ml-auto border border-orange-200 focus-within:ring-1 focus-within:ring-orange-400">
+                                                      <span className="text-[10px] text-orange-400 mr-1">{NAIRA_SYMBOL}</span>
                                                       <input
                                                          type="number"
-                                                         className="w-full md:w-20 bg-transparent border-none focus:ring-0 p-0 text-orange-600 font-bold text-right placeholder:text-orange-200/50"
-                                                         placeholder="-"
-                                                         value={line.manualPriceCents !== undefined && line.manualPriceCents !== line.unitPriceCents ? line.manualPriceCents / 100 : ''}
+                                                         className="w-full md:w-20 bg-transparent border-none focus:ring-0 p-0 text-orange-600 font-bold text-right placeholder:text-orange-300 outline-none"
+                                                         placeholder="Disc. Unit"
+                                                         title="Discounted unit price (₦)"
+                                                         value={hasLineDiscount ? effectiveUnitPrice / 100 : ''}
                                                          onChange={e => {
                                                             const val = parseFloat(e.target.value);
-                                                            handleLineChange(idx, 'manualPriceCents', isNaN(val) ? undefined : Math.round(val * 100));
+                                                            const updated = [...editableLines];
+                                                            if (isNaN(val)) {
+                                                               updated[idx] = { ...updated[idx], manualPriceCents: undefined, discountCents: undefined };
+                                                            } else {
+                                                               updated[idx] = { ...updated[idx], manualPriceCents: Math.max(0, Math.round(val * 100)), discountCents: undefined };
+                                                            }
+                                                            setEditableLines(updated);
                                                          }}
                                                       />
                                                    </div>
@@ -975,7 +1833,7 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                                              <label className="md:hidden text-[8px] font-black text-slate-400 uppercase mb-1">Total</label>
                                              {showPricing && (
                                                 <span className={`text-slate-900 font-bold text-right py-1 block ${isHeader ? 'text-lg text-emerald-600' : ''} `}>
-                                                   {formatCurrency(line.quantity * (line.manualPriceCents ?? line.unitPriceCents))}
+                                                   {formatCurrency(lineEffectiveTotal)}
                                                 </span>
                                              )}
                                           </div>
@@ -998,7 +1856,7 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                                           <div className="flex flex-col md:block">
                                              <label className="md:hidden text-[8px] font-black text-slate-400 uppercase">Unit</label>
                                              {showPricing && (
-                                                <span className={`block md:text-right text-xs ${line.manualPriceCents !== undefined && line.manualPriceCents !== line.unitPriceCents ? 'text-slate-400 line-through decoration-slate-300' : 'text-slate-600'} `}>
+                                                <span className={`block md:text-right text-xs ${hasLineDiscount ? 'text-slate-400 line-through decoration-slate-300' : 'text-slate-600'} `}>
                                                    {formatCurrency(line.unitPriceCents)}
                                                 </span>
                                              )}
@@ -1008,7 +1866,7 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                                                 <label className="md:hidden text-[8px] font-black text-orange-400 uppercase">Discount</label>
                                                 {showPricing && (
                                                    <span className="block md:text-right font-bold text-orange-600 text-xs">
-                                                      {line.manualPriceCents !== undefined && line.manualPriceCents !== line.unitPriceCents ? formatCurrency(line.manualPriceCents) : '-'}
+                                                      {hasLineDiscount ? formatCurrency(effectiveUnitPrice) : '-'}
                                                    </span>
                                                 )}
                                              </div>
@@ -1017,7 +1875,7 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                                              <label className="md:hidden text-[8px] font-black text-slate-400 uppercase">Total</label>
                                              {showPricing && (
                                                 <span className="text-slate-900 font-bold text-right block text-xs">
-                                                   {formatCurrency(line.quantity * (line.manualPriceCents ?? line.unitPriceCents))}
+                                                   {formatCurrency(lineEffectiveTotal)}
                                                 </span>
                                              )}
                                           </div>
@@ -1030,268 +1888,220 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                      )}
 
 
-                     {isProformaMode && (
+                     {canEdit && (
                         <button
                            onClick={addLineItem}
-                           className="no-print w-full py-2 border-2 border-dashed border-slate-200 rounded-lg text-slate-400 hover:border-orange-400 hover:text-orange-400 transition-all flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider mt-4"
+                           className="no-print w-full py-2.5 border-2 border-dashed border-slate-200 rounded-lg text-slate-500 hover:border-orange-400 hover:text-orange-500 transition-all flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider mt-4"
                         >
-                           <Plus size={14} /> Add Line Item
+                           <Plus size={14} /> Add Line Item (Christmas Menu / Custom)
                         </button>
                      )}
                   </div>
                </div>
 
-               {/* 4. Payment Information & Terms (Footer) */}
-               <div className="border-t-2 border-orange-400 pt-8 mt-8">
-                  <div className="flex flex-col md:flex-row justify-between items-start gap-12">
-                     {/* Left Side: Payment Details & Terms */}
-                     <div className="flex-1 space-y-8">
+               {/* 4. Totals Summary (FIRST, immediately after line items) */}
+               <div className="border-t-2 border-slate-100 pt-6 mt-4 flex justify-end">
+                  <div className="w-full md:w-2/5 space-y-2">
+                     {(() => {
+                        const {
+                           isPickup,
+                           effectiveDeliveryCents,
+                           standardTotal,
+                           effectiveSubtotal,
+                           defaultSC,
+                           effectiveSC,
+                           defaultVAT,
+                           effectiveVAT,
+                           finalTotal,
+                           discount,
+                           discountPercent,
+                           hasDiscount
+                        } = computeInvoiceSummary();
 
-                        {/* Payment Section */}
-                        <div>
-                           <h3 className="font-bold text-slate-900 mb-2">Payment Information</h3>
-
-                           <p className="text-xs text-slate-500 mb-4">Thank you for your patronage. Please make all payment transfers to: <br /><span className="font-black text-slate-900">{(displayOrgName || 'The Organization').toUpperCase()}</span></p>
-                           {(() => {
-                              const banks = getInvoiceBankDetails(bankAccounts, org, isCuisineOrder || invoice);
-                              return (
-                                 <>
-                                    <div className="flex justify-between items-center mb-3">
-                                       <p className="text-xs font-bold text-slate-900 underline">Bank Details:</p>
-                                       {org.firs_tin && <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest bg-slate-50 px-2 py-1 rounded">TIN: {org.firs_tin}</p>}
+                        return (
+                           <>
+                              <div className="flex justify-between items-center text-xs font-medium text-slate-500">
+                                 <span className="uppercase tracking-widest text-[10px] font-bold">Subtotal</span>
+                                 <span className="font-bold text-slate-800">{formatCurrency(effectiveSubtotal)}</span>
+                              </div>
+                              <div className="flex justify-between items-center text-xs font-medium text-slate-500">
+                                 <span className="uppercase tracking-widest text-[10px] font-bold">Delivery / Logistics</span>
+                                 {true ? (
+                                    <div className="flex items-center bg-slate-50 px-2 py-0.5 rounded border border-slate-200 focus-within:border-orange-400 focus-within:bg-white transition-all">
+                                       <span className="text-slate-400 text-xs mr-1">{NAIRA_SYMBOL}</span>
+                                       <input
+                                          type="number"
+                                          className="w-24 bg-transparent border-none text-right font-bold text-xs focus:ring-0 p-0 text-slate-800"
+                                          placeholder={isPickup ? "0.00 (Pickup)" : "0.00"}
+                                          value={manualDeliveryCents !== undefined ? (manualDeliveryCents / 100) : ''}
+                                          onChange={e => {
+                                             const val = parseFloat(e.target.value);
+                                             setManualDeliveryCents(isNaN(val) ? undefined : Math.round(val * 100));
+                                          }}
+                                       />
                                     </div>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                       {banks.map((acc, bidx) => (
-                                          <div key={bidx} className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                                             <p className="text-[10px] font-black text-slate-800 uppercase">{acc.name}</p>
-                                             <div className="flex justify-between items-center mt-1">
-                                                <span className="text-xs text-slate-500">{acc.bank}</span>
-                                                <span className="text-xs font-bold text-slate-900 font-mono">{acc.acc}</span>
-                                             </div>
-                                          </div>
-                                       ))}
+                                 ) : (
+                                    <span>
+                                       {effectiveDeliveryCents > 0
+                                          ? formatCurrency(effectiveDeliveryCents)
+                                          : (isPickup ? <span className="text-emerald-600 font-bold text-xs">₦0.00 (Pickup)</span> : formatCurrency(0))}
+                                    </span>
+                                 )}
+                              </div>
+                              <div className="flex justify-between items-center text-xs font-medium text-slate-500">
+                                 <span className="uppercase tracking-widest text-[10px] font-bold">Service Charge {manualServiceChargeCents !== undefined ? '(Custom)' : (effectiveIsStandardFlow ? '(0%)' : `${Math.round(taxFeatures.serviceChargeRate * 100)}%`)}</span>
+                                 {true ? (
+                                    <div className="flex items-center bg-slate-50 px-2 py-0.5 rounded border border-slate-200 focus-within:border-orange-400 focus-within:bg-white transition-all">
+                                       <span className="text-slate-400 text-xs mr-1">{NAIRA_SYMBOL}</span>
+                                       <input
+                                          type="number"
+                                          className="w-24 bg-transparent border-none text-right font-bold text-xs focus:ring-0 p-0 text-slate-800"
+                                          placeholder={(defaultSC / 100).toFixed(2)}
+                                          value={manualServiceChargeCents !== undefined ? (manualServiceChargeCents / 100) : ''}
+                                          onChange={e => {
+                                             const val = parseFloat(e.target.value);
+                                             setManualServiceChargeCents(isNaN(val) ? undefined : Math.round(val * 100));
+                                          }}
+                                       />
                                     </div>
-                                 </>
-                              );
-                           })()}
-                        </div>
- 
-                        {/* Terms & Disclaimer */}
-                        <div className="space-y-4 print:break-inside-avoid">
-                           <div>
-                              <h4 className="font-bold text-slate-900 text-xs mb-1">Terms and Conditions:</h4>
-                              <p className="text-[10px] text-slate-500 leading-relaxed">
-                                 Initial deposit of 90% is to be paid before the {industryConfig.nomenclature.fulfillment.fulfillmentTerm} and balance payable immediately after the {industryConfig.nomenclature.fulfillment.fulfillmentTerm}.
-                                 Cancellation of {industryConfig.nomenclature.fulfillment.fulfillmentTerm} will result to only a 70% refund of initial deposit made.
-                              </p>
-                           </div>
-                           <div>
-                              <h4 className="font-bold text-slate-900 text-xs mb-1">Disclaimer:</h4>
-                              <p className="text-[10px] text-slate-500 leading-relaxed">
-                                 In the event of cancellation of {industryConfig.nomenclature.fulfillment.fulfillmentTerm}, it should be communicated to our contact person 48 hours before the {industryConfig.nomenclature.fulfillment.fulfillmentTerm}. Failure to do so will mean that initial deposit made has been forfeited.
-                              </p>
-                           </div>
-                        </div>
+                                 ) : (
+                                    <span>{formatCurrency(effectiveSC)}</span>
+                                 )}
+                              </div>
+                              <div className="flex justify-between items-center text-xs font-medium text-slate-500">
+                                 <span className="uppercase tracking-widest text-[10px] font-bold">VAT {manualVatCents !== undefined ? '(Custom)' : (effectiveIsStandardFlow ? '(0%)' : `${(taxFeatures.vatRate * 100).toFixed(1)}%`)}</span>
+                                 {true ? (
+                                    <div className="flex items-center bg-slate-50 px-2 py-0.5 rounded border border-slate-200 focus-within:border-orange-400 focus-within:bg-white transition-all">
+                                       <span className="text-slate-400 text-xs mr-1">{NAIRA_SYMBOL}</span>
+                                       <input
+                                          type="number"
+                                          className="w-24 bg-transparent border-none text-right font-bold text-xs focus:ring-0 p-0 text-slate-800"
+                                          placeholder={(defaultVAT / 100).toFixed(2)}
+                                          value={manualVatCents !== undefined ? (manualVatCents / 100) : ''}
+                                          onChange={e => {
+                                             const val = parseFloat(e.target.value);
+                                             setManualVatCents(isNaN(val) ? undefined : Math.round(val * 100));
+                                          }}
+                                       />
+                                    </div>
+                                 ) : (
+                                    <span>{formatCurrency(effectiveVAT)}</span>
+                                 )}
+                              </div>
 
-                     </div>
-
-                     {/* Right Side: Totals */}
-                     <div className="w-full md:w-1/3 space-y-2">
-                        {(() => {
-                           const isExcludedFromTax = (desc: string) => {
-                              if (!desc) return false;
-                              const ldesc = desc.toLowerCase();
-                              return ldesc.includes('transport') ||
-                                 ldesc.includes('logistic') ||
-                                 ldesc.includes('delivery') ||
-                                 ldesc.includes('menu card') ||
-                                 ldesc.includes('truck') ||
-                                 ldesc.includes('service') ||
-                                 ldesc.includes('rental');
-                           };
-
-                           const deliveryCents = editableLines.reduce((acc, l) => {
-                              if (isExcludedFromTax(l.description)) {
-                                 const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null)
-                                    ? l.manualPriceCents
-                                    : l.unitPriceCents;
-                                 return acc + (l.quantity * price);
-                              }
-                              return acc;
-                           }, 0);
-
-                           const isPickup = fulfillmentType === 'pickup';
-                           const effectiveDeliveryCents = manualDeliveryCents !== undefined 
-                              ? manualDeliveryCents 
-                              : (isPickup ? 0 : deliveryCents);
-
-                           const hasSections = editableLines.some(l => l.description.startsWith('[SECTION] '));
-
-                           // 1. Calculate Standard Totals
-                           const standardSubtotal = editableLines.reduce((acc, l) => {
-                              if (hasSections && !l.description.startsWith('[SECTION] ')) return acc;
-                              return acc + (l.quantity * l.unitPriceCents);
-                           }, 0);
-
-                           const standardTaxableSubtotal = editableLines.reduce((acc, l) => {
-                              if (hasSections && !l.description.startsWith('[SECTION] ')) return acc;
-                              if (isExcludedFromTax(l.description)) return acc;
-                              return acc + (l.quantity * l.unitPriceCents);
-                           }, 0);
-
-                           const standardSC = effectiveIsStandardFlow ? 0 : Math.round(standardTaxableSubtotal * taxFeatures.serviceChargeRate);
-                           const standardVAT = effectiveIsStandardFlow ? 0 : Math.round((standardTaxableSubtotal + standardSC) * taxFeatures.vatRate);
-                           const standardTotal = standardSubtotal + standardSC + standardVAT;
-
-                           // 2. Calculate Effective Totals (Using Manual Prices)
-                           const effectiveSubtotal = editableLines.reduce((acc, l) => {
-                              if (hasSections && !l.description.startsWith('[SECTION] ')) return acc;
-                              const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null)
-                                 ? l.manualPriceCents
-                                 : l.unitPriceCents;
-                              return acc + (l.quantity * price);
-                           }, 0);
-
-                           const effectiveTaxableSubtotal = editableLines.reduce((acc, l) => {
-                              if (hasSections && !l.description.startsWith('[SECTION] ')) return acc;
-                              if (isExcludedFromTax(l.description)) return acc;
-                              const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null)
-                                 ? l.manualPriceCents
-                                 : l.unitPriceCents;
-                              return acc + (l.quantity * price);
-                           }, 0);
-
-                           const defaultSC = effectiveIsStandardFlow ? 0 : Math.round(effectiveTaxableSubtotal * taxFeatures.serviceChargeRate);
-                           const effectiveSC = manualServiceChargeCents !== undefined ? manualServiceChargeCents : defaultSC;
-
-                           const defaultVAT = effectiveIsStandardFlow ? 0 : Math.round((effectiveTaxableSubtotal + defaultSC) * taxFeatures.vatRate);
-                           const effectiveVAT = manualVatCents !== undefined ? manualVatCents : defaultVAT;
-
-                           const effectiveSubtotalNonDelivery = effectiveSubtotal - deliveryCents;
-                           const finalCalculatedTotal = effectiveSubtotalNonDelivery + effectiveDeliveryCents + effectiveSC + effectiveVAT;
-                           const finalTotal = manualTotalOverride ?? finalCalculatedTotal;
-
-                           const discount = Math.max(0, standardTotal - finalTotal);
-                           const discountPercent = standardTotal > 0 ? (discount / standardTotal) * 100 : 0;
-                           const hasDiscount = discount > 0;
-
-                           return (
-                              <>
-                                 <div className="flex justify-between items-center text-sm font-medium text-slate-500">
-                                    <span className="uppercase tracking-widest text-[10px] font-bold">Subtotal</span>
-                                    <span>{formatCurrency(effectiveSubtotal)}</span>
+                              {canEdit && (
+                                 <div className="flex justify-between items-center text-xs font-medium text-orange-600 pt-1">
+                                    <span className="uppercase tracking-widest text-[10px] font-bold">Order Discount</span>
+                                    <div className="flex items-center bg-orange-50 px-2 py-0.5 rounded border border-orange-200 focus-within:border-orange-400 focus-within:bg-white transition-all">
+                                       <span className="text-orange-400 text-xs mr-1">-{NAIRA_SYMBOL}</span>
+                                       <input
+                                          type="number"
+                                          className="w-24 bg-transparent border-none text-right font-bold text-xs focus:ring-0 p-0 text-orange-700 outline-none"
+                                          placeholder="0.00"
+                                          value={orderDiscountCents ? (orderDiscountCents / 100) : ''}
+                                          onChange={e => {
+                                             const val = parseFloat(e.target.value);
+                                             setOrderDiscountCents(isNaN(val) ? 0 : Math.max(0, Math.round(val * 100)));
+                                          }}
+                                       />
+                                    </div>
                                  </div>
-                                 <div className="flex justify-between items-center text-sm font-medium text-slate-500">
-                                    <span className="uppercase tracking-widest text-[10px] font-bold">Delivery / Logistics</span>
-                                    {true ? (
-                                       <div className="flex items-center bg-slate-50 px-2 py-0.5 rounded border border-slate-200 focus-within:border-orange-400 focus-within:bg-white transition-all">
-                                          <span className="text-slate-400 text-xs mr-1">{NAIRA_SYMBOL}</span>
-                                          <input
-                                             type="number"
-                                             className="w-28 bg-transparent border-none text-right font-bold text-xs focus:ring-0 p-0 text-slate-800"
-                                             placeholder={isPickup ? "0.00 (Pickup)" : "0.00"}
-                                             value={manualDeliveryCents !== undefined ? (manualDeliveryCents / 100) : ''}
-                                             onChange={e => {
-                                                const val = parseFloat(e.target.value);
-                                                setManualDeliveryCents(isNaN(val) ? undefined : Math.round(val * 100));
-                                             }}
-                                          />
-                                       </div>
-                                    ) : (
-                                       <span>
-                                          {effectiveDeliveryCents > 0 
-                                             ? formatCurrency(effectiveDeliveryCents) 
-                                             : (isPickup ? <span className="text-emerald-600 font-bold text-xs">₦0.00 (Pickup)</span> : formatCurrency(0))}
-                                       </span>
-                                    )}
-                                 </div>
-                                 <div className="flex justify-between items-center text-sm font-medium text-slate-500">
-                                    <span className="uppercase tracking-widest text-[10px] font-bold">Service Charge {manualServiceChargeCents !== undefined ? '(Custom)' : (effectiveIsStandardFlow ? '(0%)' : `${Math.round(taxFeatures.serviceChargeRate * 100)}%`)}</span>
-                                     {true ? (
-                                        <div className="flex items-center bg-slate-50 px-2 py-0.5 rounded border border-slate-200 focus-within:border-orange-400 focus-within:bg-white transition-all">
-                                           <span className="text-slate-400 text-xs mr-1">{NAIRA_SYMBOL}</span>
-                                           <input
-                                              type="number"
-                                              className="w-28 bg-transparent border-none text-right font-bold text-xs focus:ring-0 p-0 text-slate-800"
-                                              placeholder={(defaultSC / 100).toFixed(2)}
-                                              value={manualServiceChargeCents !== undefined ? (manualServiceChargeCents / 100) : ''}
-                                              onChange={e => {
-                                                 const val = parseFloat(e.target.value);
-                                                 setManualServiceChargeCents(isNaN(val) ? undefined : Math.round(val * 100));
-                                              }}
-                                           />
-                                        </div>
-                                     ) : (
-                                        <span>{formatCurrency(effectiveSC)}</span>
-                                     )}
-                                 </div>
-                                 <div className="flex justify-between items-center text-sm font-medium text-slate-500">
-                                    <span className="uppercase tracking-widest text-[10px] font-bold">VAT {manualVatCents !== undefined ? '(Custom)' : (effectiveIsStandardFlow ? '(0%)' : `${(taxFeatures.vatRate * 100).toFixed(1)}%`)}</span>
-                                     {true ? (
-                                        <div className="flex items-center bg-slate-50 px-2 py-0.5 rounded border border-slate-200 focus-within:border-orange-400 focus-within:bg-white transition-all">
-                                           <span className="text-slate-400 text-xs mr-1">{NAIRA_SYMBOL}</span>
-                                           <input
-                                              type="number"
-                                              className="w-28 bg-transparent border-none text-right font-bold text-xs focus:ring-0 p-0 text-slate-800"
-                                              placeholder={(defaultVAT / 100).toFixed(2)}
-                                              value={manualVatCents !== undefined ? (manualVatCents / 100) : ''}
-                                              onChange={e => {
-                                                 const val = parseFloat(e.target.value);
-                                                 setManualVatCents(isNaN(val) ? undefined : Math.round(val * 100));
-                                              }}
-                                           />
-                                        </div>
-                                     ) : (
-                                        <span>{formatCurrency(effectiveVAT)}</span>
-                                     )}
-                                 </div>
+                              )}
 
+                              {hasDiscount && (
+                                 <div className="pt-2 border-t border-slate-100 mt-2 space-y-1">
+                                    <div className="flex justify-between items-center text-xs font-medium text-slate-400">
+                                       <span className="uppercase tracking-widest text-[10px] font-bold">Standard Total</span>
+                                       <span className="line-through decoration-slate-300">{formatCurrency(standardTotal)}</span>
+                                    </div>
+                                    <div className="flex justify-between items-center text-xs font-medium text-green-600 bg-green-50 px-2 py-1 rounded">
+                                       <span className="uppercase tracking-widest text-[10px] font-bold">Total Discount ({discountPercent.toFixed(1)}%)</span>
+                                       <span>-{formatCurrency(discount)}</span>
+                                    </div>
+                                 </div>
+                              )}
+
+                              {canEdit && showDiscountCol && (
+                                 <div className="flex justify-between items-center text-[10px] font-bold text-orange-500 bg-orange-50/50 p-2 rounded-lg border border-orange-100 mb-2 mt-3">
+                                    <span className="uppercase tracking-widest pl-2 font-black">Override Overall Total</span>
+                                    <div className="flex items-center bg-white px-3 py-1 rounded border border-orange-200 shadow-sm">
+                                       <span className="mr-1 text-orange-300">{NAIRA_SYMBOL}</span>
+                                       <input
+                                          type="number"
+                                          className="w-32 bg-transparent border-none text-right font-black focus:ring-0 p-0 text-xs text-orange-600 outline-none"
+                                          placeholder="Set Final Amount"
+                                          value={manualTotalOverride ? manualTotalOverride / 100 : ''}
+                                          onChange={e => {
+                                             const val = parseFloat(e.target.value);
+                                             setManualTotalOverride(isNaN(val) ? undefined : Math.round(val * 100));
+                                          }}
+                                       />
+                                    </div>
+                                 </div>
+                              )}
+
+                              <div className="bg-slate-50 p-4 rounded-xl flex flex-col gap-1 items-end text-right border border-slate-200 mt-2">
+                                 <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Total Amount Due</p>
+                                 <p className={`text-2xl font-black ${isPurchase ? 'text-rose-600' : 'text-slate-900'} `}>
+                                    {formatCurrency(finalTotal)}
+                                 </p>
                                  {hasDiscount && (
-                                    <div className="pt-2 border-t border-slate-100 mt-2 space-y-1">
-                                       <div className="flex justify-between items-center text-xs font-medium text-slate-400">
-                                          <span className="uppercase tracking-widest text-[10px] font-bold">Standard Total</span>
-                                          <span className="line-through decoration-slate-300">{formatCurrency(standardTotal)}</span>
-                                       </div>
-                                       <div className="flex justify-between items-center text-sm font-medium text-green-600 bg-green-50 px-2 py-1 rounded">
-                                          <span className="uppercase tracking-widest text-[10px] font-bold">Total Discount ({discountPercent.toFixed(1)}%)</span>
-                                          <span>-{formatCurrency(discount)}</span>
-                                       </div>
-                                    </div>
-                                 )}
-
-                                 {isProformaMode && showDiscountCol && (
-                                    <div className="flex justify-between items-center text-[10px] font-bold text-orange-500 bg-orange-50/50 p-2 rounded-lg border border-orange-100 mb-2 mt-4">
-                                       <span className="uppercase tracking-widest pl-2 font-black">Override Overall Total</span>
-                                       <div className="flex items-center bg-white px-3 py-1 rounded border border-orange-200 shadow-sm">
-                                          <span className="mr-1 text-orange-300">{NAIRA_SYMBOL}</span>
-                                          <input
-                                             type="number"
-                                             className="w-40 bg-transparent border-none text-right font-black focus:ring-0 p-0 text-xs text-orange-600"
-                                             placeholder="Set Final Amount"
-                                             value={manualTotalOverride ? manualTotalOverride / 100 : ''}
-                                             onChange={e => {
-                                                const val = parseFloat(e.target.value);
-                                                setManualTotalOverride(isNaN(val) ? undefined : Math.round(val * 100));
-                                             }}
-                                          />
-                                       </div>
-                                    </div>
-                                 )}
-
-                                 <div className="bg-slate-50 p-6 rounded-xl flex flex-col gap-2 items-end text-right border border-slate-100 mt-2">
-                                    <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">Total Amount Due</p>
-                                    <p className={`text-3xl font-black ${isPurchase ? 'text-rose-600' : 'text-slate-900'} `}>
-                                       {formatCurrency(finalTotal)}
+                                    <p className="text-[10px] text-green-600 font-bold uppercase tracking-widest">
+                                       You Save {formatCurrency(discount)}
                                     </p>
-                                    {hasDiscount && (
-                                       <p className="text-[10px] text-green-600 font-bold uppercase tracking-widest">
-                                          You Save {formatCurrency(discount)}
-                                       </p>
-                                    )}
-                                 </div>
-                              </>
-                           );
-                        })()}
+                                 )}
+                              </div>
+                           </>
+                        );
+                     })()}
+                  </div>
+               </div>
+
+               {/* 5. Payment Information, Bank Details & Terms (STRICTLY AFTER Total Sum) */}
+               <div className="border-t-2 border-orange-400 pt-6 mt-6 space-y-6">
+                  {/* Payment Section */}
+                  <div>
+                     <h3 className="font-bold text-sm text-slate-900 mb-1.5">Payment Information</h3>
+
+                     <p className="text-xs text-slate-500 mb-3">Thank you for your patronage. Please make all payment transfers to: <span className="font-black text-slate-900">{(displayOrgName || 'The Organization').toUpperCase()}</span></p>
+                     {(() => {
+                        const banks = getInvoiceBankDetails(bankAccounts, org, isCuisineOrder || invoice);
+                        return (
+                           <>
+                              <div className="flex justify-between items-center mb-2">
+                                 <p className="text-xs font-bold text-slate-900 underline">Bank Details:</p>
+                                 {org.firs_tin && <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest bg-slate-50 px-2 py-1 rounded">TIN: {org.firs_tin}</p>}
+                              </div>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                 {banks.map((acc, bidx) => (
+                                    <div key={bidx} className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                                       <p className="text-[10px] font-black text-slate-800 uppercase">{acc.name}</p>
+                                       <div className="flex justify-between items-center mt-1">
+                                          <span className="text-xs text-slate-500">{acc.bank}</span>
+                                          <span className="text-xs font-bold text-slate-900 font-mono">{acc.acc}</span>
+                                       </div>
+                                    </div>
+                                 ))}
+                              </div>
+                           </>
+                        );
+                     })()}
+                  </div>
+
+                  {/* Terms & Disclaimer */}
+                  <div className="space-y-3 print:break-inside-avoid">
+                     <div>
+                        <h4 className="font-bold text-slate-900 text-xs mb-1">Terms and Conditions:</h4>
+                        <p className="text-[10px] text-slate-500 leading-relaxed">
+                           Initial deposit of 90% is to be paid before the {industryConfig.nomenclature.fulfillment.fulfillmentTerm} and balance payable immediately after the {industryConfig.nomenclature.fulfillment.fulfillmentTerm}.
+                           Cancellation of {industryConfig.nomenclature.fulfillment.fulfillmentTerm} will result to only a 70% refund of initial deposit made.
+                        </p>
+                     </div>
+                     <div>
+                        <h4 className="font-bold text-slate-900 text-xs mb-1">Disclaimer:</h4>
+                        <p className="text-[10px] text-slate-500 leading-relaxed">
+                           In the event of cancellation of {industryConfig.nomenclature.fulfillment.fulfillmentTerm}, it should be communicated to our contact person 48 hours before the {industryConfig.nomenclature.fulfillment.fulfillmentTerm}. Failure to do so will mean that initial deposit made has been forfeited.
+                        </p>
                      </div>
                   </div>
                </div>
@@ -1309,21 +2119,28 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
             {/* ACTION BAR (Not Printed) */}
             <div className="bg-slate-100 p-4 md:p-6 flex flex-col md:flex-row gap-4 border-t border-slate-200 shrink-0 z-[165]">
                <div className="flex flex-wrap gap-2 flex-1 items-center justify-between md:justify-start">
-                  <div className="flex gap-2 items-center">
+                  <div className="flex gap-2 items-center flex-wrap">
+                     {!isOrderCompleted && (
+                        <button
+                           onClick={() => setIsEditMode(!isEditMode)}
+                           className={`px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${isEditMode ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'} `}
+                        >
+                           {isEditMode ? 'Editing ON' : 'Edit Invoice'}
+                        </button>
+                     )}
                      <button
                         onClick={() => toggleCustomMode()}
-                        className={`px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${isCustomMode ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'} `}
+                        disabled={!canEdit}
+                        className={`px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all disabled:opacity-40 ${isCustomMode ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'} `}
                      >
                         {isCustomMode ? 'Custom Mode ON' : 'Custom Mode OFF'}
                      </button>
-                     {isCustomMode && (
-                        <button
-                           onClick={() => setShowDiscountCol(!showDiscountCol)}
-                           className={`px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${showDiscountCol ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'} `}
-                        >
-                           {showDiscountCol ? 'Discount ON' : 'Discount OFF'}
-                        </button>
-                     )}
+                     <button
+                        onClick={() => setShowDiscountCol(!showDiscountCol)}
+                        className={`px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${showDiscountCol ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-slate-500 border-slate-200 hover:border-slate-300'} `}
+                     >
+                        {showDiscountCol ? 'Discount Col ON' : 'Discount Col OFF'}
+                     </button>
                   </div>
 
                   <div className="h-6 w-px bg-slate-200 mx-1 hidden min-[400px]:block"></div>
@@ -1385,23 +2202,32 @@ Link: ${window.location.origin}/#/invoice/${invoice.id}
                <div className="flex flex-col md:flex-row gap-2 flex-[1.5]">
                   <button onClick={onClose} className="w-full md:w-auto px-6 py-3 text-slate-500 font-bold uppercase text-xs tracking-widest hover:text-slate-800">Close</button>
                   {isProformaMode ? (
-                     <button
-                        onClick={handleFinalize}
-                        disabled={isFinalizing}
-                        className="flex-1 py-3 bg-orange-500 text-white rounded-lg text-xs font-bold uppercase tracking-widest hover:bg-orange-600 flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
-                     >
-                        {isFinalizing ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />}
-                        Finalize & Generate Invoice
-                     </button>
+                     <>
+                        <button
+                           onClick={handleSaveEdits}
+                           disabled={isSavingEdits}
+                           className="px-5 py-3 bg-slate-900 text-white rounded-lg text-xs font-bold uppercase tracking-widest hover:bg-slate-800 flex items-center justify-center gap-2 shadow disabled:opacity-50"
+                        >
+                           {isSavingEdits ? <Loader2 className="animate-spin" size={14} /> : <Check size={14} />}
+                           Save Draft
+                        </button>
+                        <button
+                           onClick={handleFinalize}
+                           disabled={isFinalizing}
+                           className="flex-1 py-3 bg-orange-500 text-white rounded-lg text-xs font-bold uppercase tracking-widest hover:bg-orange-600 flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
+                        >
+                           {isFinalizing ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />}
+                           Finalize & Generate Invoice
+                        </button>
+                     </>
                   ) : (
                      <button
-                        onClick={async () => {
-                           await handleSaveEdits();
-                           onSave({ ...invoice, lines: editableLines, manualSetPriceCents: manualTotalOverride, customerName: editableCustomerName });
-                        }}
-                        className="flex-1 py-3 bg-slate-900 text-white rounded-lg text-xs font-bold uppercase tracking-widest hover:bg-slate-800 flex items-center justify-center gap-2 shadow-lg"
+                        onClick={handleSaveEdits}
+                        disabled={isSavingEdits || isOrderCompleted}
+                        className="flex-1 py-3 bg-slate-900 text-white rounded-lg text-xs font-bold uppercase tracking-widest hover:bg-slate-800 flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
                      >
-                        Verified & Correct <ArrowRight size={16} />
+                        {isSavingEdits ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />}
+                        {isOrderCompleted ? 'Order Completed (Locked)' : 'Save Invoice Changes'} <ArrowRight size={16} />
                      </button>
                   )}
                </div>
@@ -2507,8 +3333,9 @@ const StandardOrderModal = ({ onClose, onFinalize, vertical, industryConfig }: {
 
    const [customProductName, setCustomProductName] = useState('');
    const [customProductPrice, setCustomProductPrice] = useState(0);
-   const [customProductQuantity, setCustomProductQuantity] = useState(10);
+   const [customProductQuantity, setCustomProductQuantity] = useState(1);
    const [customProductCategory, setCustomProductCategory] = useState('Others');
+   const [orderDiscountCents, setOrderDiscountCents] = useState(0);
 
 
    const { createCateringOrder, contacts } = useDataStore();
@@ -2659,7 +3486,10 @@ const StandardOrderModal = ({ onClose, onFinalize, vertical, industryConfig }: {
       }]);
    };
 
-   const totalCents = items.reduce((sum, item) => sum + (item.priceCents * item.quantity) - (item.discountCents || 0), 0);
+   const grossCents = items.reduce((sum, item) => sum + (item.priceCents * item.quantity), 0);
+   const lineDiscountsCents = items.reduce((sum, item) => sum + Math.min(item.priceCents * item.quantity, item.discountCents || 0), 0);
+   const totalDiscountCents = Math.min(grossCents, lineDiscountsCents + Math.max(0, orderDiscountCents || 0));
+   const totalCents = Math.max(0, grossCents - totalDiscountCents);
 
    const handleCreate = async () => {
       if (!customerName || items.length === 0) {
@@ -2672,14 +3502,25 @@ const StandardOrderModal = ({ onClose, onFinalize, vertical, industryConfig }: {
          contactId: selectedContact?.id,
          eventDate,
          invoiceDate,
+         orderDiscountCents: Math.max(0, orderDiscountCents || 0),
          guestCount: items.reduce((a, b) => a + b.quantity, 0),
-         items: items.map(i => ({
-            inventoryItemId: i.id,
-            name: i.name,
-            quantity: i.quantity,
-            priceCents: i.priceCents,
-            costCents: i.priceCents * 0.4 // Default cost estimate
-         })),
+         items: items.map(i => {
+            const qty = Math.max(1, i.quantity || 1);
+            const disc = Math.max(0, Math.min(i.priceCents * qty, i.discountCents || 0));
+            const manualPriceCents = disc > 0
+               ? Math.max(0, Math.round(((i.priceCents * qty) - disc) / qty))
+               : undefined;
+            return {
+               inventoryItemId: i.id,
+               name: i.name,
+               quantity: i.quantity,
+               priceCents: i.priceCents,
+               discountCents: disc,
+               ...(manualPriceCents !== undefined ? { manualPriceCents } : {}),
+               category: i.category,
+               costCents: Math.round(i.priceCents * 0.4) // Default cost estimate
+            };
+         }),
          orderType: 'Standard',
          banquetDetails: {
             notes: 'Standard Order',
@@ -3031,11 +3872,34 @@ const StandardOrderModal = ({ onClose, onFinalize, vertical, industryConfig }: {
 
                   {/* FINANCIALS & ACTIONS - PINNED FOOTER PATTERN */}
                   <div className="lg:flex-1 flex flex-col p-6 overflow-hidden">
-                     <div className="flex-1 overflow-y-auto pr-1 space-y-8 lg:scrollbar-thin">
+                     <div className="flex-1 overflow-y-auto pr-1 space-y-4 lg:scrollbar-thin">
+                        {/* Order-Level Discount Input */}
+                        <div className="bg-orange-50/70 border border-orange-200 rounded-2xl p-4 space-y-2">
+                           <label className="text-[10px] font-black uppercase text-orange-600 tracking-widest block">Overall Order Discount ({NAIRA_SYMBOL})</label>
+                           <div className="relative">
+                              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-orange-400 text-xs font-bold">-{NAIRA_SYMBOL}</span>
+                              <input
+                                 type="number"
+                                 className="w-full pl-8 pr-3 py-2.5 bg-white border border-orange-200 rounded-xl text-right font-black text-sm text-orange-700 outline-none focus:border-orange-500"
+                                 placeholder="0"
+                                 value={orderDiscountCents ? orderDiscountCents / 100 : ''}
+                                 onChange={e => setOrderDiscountCents(Math.max(0, Math.round((parseFloat(e.target.value) || 0) * 100)))}
+                              />
+                           </div>
+                        </div>
+
                         {/* Financials */}
-                        <div className="bg-slate-950 rounded-[2rem] p-6 shadow-xl shadow-slate-900/10 text-center space-y-1 relative overflow-hidden group">
+                        <div className="bg-slate-950 rounded-[2rem] p-6 shadow-xl shadow-slate-900/10 text-center space-y-2 relative overflow-hidden group">
                            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 opacity-50"></div>
                            <p className="text-[10px] font-bold tracking-[0.2em] text-slate-500 uppercase">Total Amount</p>
+                           {totalDiscountCents > 0 && (
+                              <div className="flex items-center justify-center gap-2 text-xs">
+                                 <span className="text-slate-500 line-through font-bold">{NAIRA_SYMBOL}{(grossCents / 100).toLocaleString()}</span>
+                                 <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 rounded-full font-black text-[10px] uppercase">
+                                    -{NAIRA_SYMBOL}{(totalDiscountCents / 100).toLocaleString()} Discount
+                                 </span>
+                              </div>
+                           )}
                            <div className="flex items-baseline justify-center gap-1">
                               <span className="text-xl font-bold text-slate-600">{NAIRA_SYMBOL}</span>
                               <span className="text-3xl md:text-4xl font-black text-white tracking-tight">{(totalCents / 100).toLocaleString()}</span>
@@ -3362,7 +4226,20 @@ export const FulfillmentHub = ({ vertical }: { vertical?: IndustryType }) => {
                            {activeTab === 'orders' ? (
                               <button onClick={() => setOrderBrochureEvent({} as CateringEvent)} className="flex-1 md:flex-none px-4 md:px-6 py-3 bg-slate-900 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 shadow-xl active:scale-95 hover:bg-slate-800 transition-all"><Plus size={16} /> New {terms.customOrders}</button>
                            ) : (
-                              <button onClick={() => setShowCuisineOrder(true)} className="flex-1 md:flex-none px-4 md:px-6 py-3 bg-white border border-slate-200 text-slate-900 rounded-2xl font-black uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 shadow-sm hover:border-slate-300 hover:bg-slate-50 transition-all"><FileText size={16} /> New {terms.standardOrders}</button>
+                              <>
+                                 <button
+                                    onClick={() => {
+                                       const url = `${window.location.origin}/#/christmas-menu`;
+                                       navigator.clipboard?.writeText(url).catch(() => {});
+                                       window.open(url, '_blank', 'noopener,noreferrer');
+                                    }}
+                                    className="px-4 py-3 bg-[#7A1F2B] hover:bg-[#5E1620] text-white rounded-2xl font-black uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95"
+                                    title="Opens the public Shoppable Christmas Menu & copies its shareable link"
+                                 >
+                                    <ShoppingBag size={14} /> Christmas Shop Menu
+                                 </button>
+                                 <button onClick={() => setShowCuisineOrder(true)} className="flex-1 md:flex-none px-4 md:px-6 py-3 bg-white border border-slate-200 text-slate-900 rounded-2xl font-black uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 shadow-sm hover:border-slate-300 hover:bg-slate-50 transition-all"><FileText size={16} /> New {terms.standardOrders}</button>
+                              </>
                            )}
                         </div>
                      </div>

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
-    InventoryItem, Recipe, CateringEvent, Invoice, InvoiceLine, Contact, Task, Deal,
+    InventoryItem, Recipe, CateringEvent, Invoice, InvoiceLine, Contact, Task, Deal, DealItem,
     BookkeepingEntry, Project, AIAgent, Ingredient, Supplier,
     MarketingPost, Workflow, Ticket, BankTransaction, Employee, Role, EmployeeStatus,
     Requisition, RentalRecord, ChartOfAccount, BankStatementLine, InvoiceStatus,
@@ -167,9 +167,9 @@ interface DataState {
     completeCateringEvent: (eventId: string) => void;
     calculateItemCosting: (id: string, qty: number) => any;
     finalizeProforma: (invoiceId: string) => Promise<void>;
-    updateInvoiceLines: (invoiceId: string, lines: InvoiceLine[], overrideTotalCents?: number, isCuisine?: boolean, eventId?: string, updatedCustomerName?: string, manualDeliveryCents?: number, manualServiceChargeCents?: number, manualVatCents?: number, fulfillmentType?: 'delivery' | 'pickup') => Promise<void>;
+    updateInvoiceLines: (invoiceId: string, lines: InvoiceLine[], overrideTotalCents?: number, isCuisine?: boolean, eventId?: string, updatedCustomerName?: string, manualDeliveryCents?: number, manualServiceChargeCents?: number, manualVatCents?: number, fulfillmentType?: 'delivery' | 'pickup', meta?: { date?: string; dueDate?: string; eventDate?: string; deliveryLocation?: string; customerEmail?: string; customerPhone?: string; notes?: string; orderDiscountCents?: number }) => Promise<void>;
     updateInvoicePricing: (invoiceId: string, setPriceCents: number | undefined) => Promise<void>;
-    finalizeInvoice: (invoiceId: string, lines: InvoiceLine[], overrideTotalCents?: number, eventId?: string, updatedCustomerName?: string, manualDeliveryCents?: number, manualServiceChargeCents?: number, manualVatCents?: number, fulfillmentType?: 'delivery' | 'pickup') => Promise<void>;
+    finalizeInvoice: (invoiceId: string, lines: InvoiceLine[], overrideTotalCents?: number, eventId?: string, updatedCustomerName?: string, manualDeliveryCents?: number, manualServiceChargeCents?: number, manualVatCents?: number, fulfillmentType?: 'delivery' | 'pickup', meta?: { date?: string; dueDate?: string; eventDate?: string; deliveryLocation?: string; customerEmail?: string; customerPhone?: string; notes?: string; orderDiscountCents?: number }) => Promise<void>;
     approveInvoice: (id: string) => void;
     recordInvoicePayment: (invoiceId: string, amountCents: number, paymentMethod: string, notes?: string, receiptUrl?: string) => Promise<void>;
     updateProformaInvoice: (invoiceId: string, updates: Partial<Invoice>) => Promise<void>;
@@ -2257,21 +2257,43 @@ export const useDataStore = create<DataState>()(
 
                 const evId = crypto.randomUUID();
                 const invoiceId = crypto.randomUUID();
-                const totalRev = d.items.reduce((s: number, i: any) => s + (i.priceCents * i.quantity), 0 as number);
+
+                const getItemEffectiveCents = (i: any) => {
+                    const gross = (i.priceCents || 0) * (i.quantity || 0);
+                    if (i.manualPriceCents !== undefined && i.manualPriceCents !== null) {
+                        return i.manualPriceCents * (i.quantity || 0);
+                    }
+                    if (i.discountCents && i.discountCents > 0) {
+                        return Math.max(0, gross - i.discountCents);
+                    }
+                    return gross;
+                };
+
+                const standardRev = d.items.reduce((s: number, i: any) => s + ((i.priceCents || 0) * (i.quantity || 0)), 0 as number);
+                const rawEffectiveRev = d.items.reduce((s: number, i: any) => s + getItemEffectiveCents(i), 0 as number);
+                const orderDiscountCents = Math.max(0, d.orderDiscountCents || 0);
+                const totalRev = Math.max(0, rawEffectiveRev - orderDiscountCents);
 
                 const isCuisine = d.orderType === 'Cuisine' || d.orderType === 'Standard' || d.orderType === 'Package' || d.orderType === 'Retail';
 
                 // Determine taxable revenue (food items only) by excluding logistics, rentals, menu cards, etc.
-                const taxableRev = d.items.reduce((s: number, i: any) => {
-                    const ldesc = i.name?.toLowerCase() || '';
-                    const isNonFood = ldesc.includes('transport') || ldesc.includes('logistic') || ldesc.includes('delivery') || ldesc.includes('menu card') || ldesc.includes('truck') || ldesc.includes('rental');
-                    if (isNonFood) return s;
-                    return s + (i.priceCents * i.quantity);
-                }, 0 as number);
+                const isNonFoodDesc = (name?: string) => {
+                    const ldesc = name?.toLowerCase() || '';
+                    return ldesc.includes('transport') || ldesc.includes('logistic') || ldesc.includes('delivery') || ldesc.includes('menu card') || ldesc.includes('truck') || ldesc.includes('rental');
+                };
+
+                const standardTaxableRev = d.items.reduce((s: number, i: any) => isNonFoodDesc(i.name) ? s : s + ((i.priceCents || 0) * (i.quantity || 0)), 0 as number);
+                const rawTaxableRev = d.items.reduce((s: number, i: any) => isNonFoodDesc(i.name) ? s : s + getItemEffectiveCents(i), 0 as number);
+                const taxableRev = Math.max(0, rawTaxableRev - orderDiscountCents);
+
+                const standardSC = isCuisine || !isFoodIndustry ? 0 : Math.round(standardTaxableRev * 0.15);
+                const standardVAT = isCuisine || !isFoodIndustry ? 0 : Math.round((standardTaxableRev + standardSC) * 0.075);
+                const standardTotalCents = standardRev + standardSC + standardVAT;
 
                 const serviceChargeCents = isCuisine || !isFoodIndustry ? 0 : Math.round(taxableRev * 0.15);
                 const vatCents = isCuisine || !isFoodIndustry ? 0 : Math.round((taxableRev + serviceChargeCents) * 0.075);
                 const totalCents = totalRev + serviceChargeCents + vatCents;
+                const discountCents = Math.max(0, standardTotalCents - totalCents);
 
                 const event: CateringEvent = {
                     id: evId,
@@ -2291,7 +2313,7 @@ export const useDataStore = create<DataState>()(
                     tasks: [],
                     financials: {
                         revenueCents: totalCents,
-                        directCosts: { foodCents: totalRev * 0.4, labourCents: 0, energyCents: 0, carriageCents: 0 },
+                        directCosts: { foodCents: Math.round(totalRev * 0.4), labourCents: 0, energyCents: 0, carriageCents: 0 },
                         indirectCosts: { adminCents: 0, marketingCents: 0, waitersCents: 0, logisticsCents: 0 },
                         netProfitMargin: 60,
                         invoiceId: invoiceId
@@ -2303,23 +2325,38 @@ export const useDataStore = create<DataState>()(
                     number: `SALES-${Date.now()}`,
                     companyId: companyId,
                     contactId: validContactId,
+                    customerName: d.customerName,
                     date: d.invoiceDate || new Date().toISOString().split('T')[0],
-                    dueDate: d.invoiceDate || new Date().toISOString().split('T')[0],
+                    dueDate: d.dueDate || d.invoiceDate || new Date().toISOString().split('T')[0],
+                    fulfillmentDate: d.eventDate,
                     status: InvoiceStatus.PROFORMA,
                     type: 'Sales',
                     category: isCuisine ? 'Cuisine' : (d.orderType || 'Banquet'),
                     totalCents,
                     subtotalCents: totalRev,
+                    standardTotalCents,
+                    discountCents,
+                    orderDiscountCents: orderDiscountCents > 0 ? orderDiscountCents : undefined,
                     serviceChargeCents,
                     vatCents,
                     paidAmountCents: 0,
-                    lines: d.items.map((it: any, idx: number) => ({
-                        id: `line-${idx}`,
-                        description: it.name,
-                        quantity: it.quantity,
-                        unitPriceCents: it.priceCents,
-                        category: it.category
-                    }))
+                    lines: d.items.map((it: any, idx: number) => {
+                        const qty = Math.max(1, it.quantity || 1);
+                        const lineDisc = Math.max(0, it.discountCents || 0);
+                        let manualPriceCents = it.manualPriceCents;
+                        if (manualPriceCents === undefined && lineDisc > 0) {
+                            manualPriceCents = Math.max(0, Math.round(((it.priceCents * qty) - lineDisc) / qty));
+                        }
+                        return {
+                            id: `line-${idx}`,
+                            description: it.name,
+                            quantity: it.quantity,
+                            unitPriceCents: it.priceCents,
+                            ...(lineDisc > 0 ? { discountCents: lineDisc } : {}),
+                            ...(manualPriceCents !== undefined ? { manualPriceCents } : {}),
+                            category: it.category
+                        };
+                    })
                 };
 
                 // Calculate dates
@@ -2624,7 +2661,7 @@ export const useDataStore = create<DataState>()(
                 return utilsCalculateCosting(id, qty, state.inventory, state.recipes, state.ingredients);
             },
 
-            updateInvoiceLines: async (invoiceId: string, lines: InvoiceLine[], overrideTotalCents?: number, isCuisine?: boolean, eventId?: string, updatedCustomerName?: string, manualDeliveryCents?: number, manualServiceChargeCents?: number, manualVatCents?: number, fulfillmentType?: 'delivery' | 'pickup') => {
+            updateInvoiceLines: async (invoiceId: string, lines: InvoiceLine[], overrideTotalCents?: number, isCuisine?: boolean, eventId?: string, updatedCustomerName?: string, manualDeliveryCents?: number, manualServiceChargeCents?: number, manualVatCents?: number, fulfillmentType?: 'delivery' | 'pickup', meta?: { date?: string; dueDate?: string; eventDate?: string; deliveryLocation?: string; customerEmail?: string; customerPhone?: string; notes?: string; orderDiscountCents?: number }) => {
                 const user = useAuthStore.getState().user;
                 const currentInvoice = get().invoices.find(inv => inv.id === invoiceId);
 
@@ -2670,6 +2707,17 @@ export const useDataStore = create<DataState>()(
                             ldesc.includes('rental');
                     };
 
+                    const getLineEffectiveCents = (l: InvoiceLine) => {
+                        const gross = (l.quantity || 0) * (l.unitPriceCents || 0);
+                        if (l.manualPriceCents !== undefined && l.manualPriceCents !== null) {
+                            return (l.quantity || 0) * l.manualPriceCents;
+                        }
+                        if (l.discountCents && l.discountCents > 0) {
+                            return Math.max(0, gross - l.discountCents);
+                        }
+                        return gross;
+                    };
+
                     const standardTotalSubtotal = lines.reduce((acc, l) => {
                         if (isBanquet && lines.some(item => item.description.startsWith('[SECTION] ')) && !l.description.startsWith('[SECTION] ')) return acc;
                         return acc + (l.quantity * l.unitPriceCents);
@@ -2685,31 +2733,26 @@ export const useDataStore = create<DataState>()(
                     const standardVAT = effectiveIsStandardFlow ? 0 : Math.round((standardTaxableSubtotal + standardSC) * taxFeatures.vatRate);
                     const standardTotal = standardTotalSubtotal + standardSC + standardVAT;
 
-                    // 2. Calculate Effective Totals (Using manual prices if set)
+                    // 2. Calculate Effective Totals (Using manual prices / line discounts / order discount)
                     const hasSections = lines.some(l => l.description.startsWith('[SECTION] '));
-                    const effectiveTotalSubtotal = lines.reduce((acc, l) => {
+                    const rawEffectiveTotalSubtotal = lines.reduce((acc, l) => {
                         if (isBanquet && hasSections && !l.description.startsWith('[SECTION] ')) return acc;
-                        const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null)
-                            ? l.manualPriceCents
-                            : l.unitPriceCents;
-                        return acc + (l.quantity * price);
+                        return acc + getLineEffectiveCents(l);
                     }, 0);
 
-                    const effectiveTaxableSubtotal = lines.reduce((acc, l) => {
+                    const orderDiscountCents = Math.max(0, meta?.orderDiscountCents !== undefined ? meta.orderDiscountCents : (currentInvoice?.orderDiscountCents || 0));
+                    const effectiveTotalSubtotal = Math.max(0, rawEffectiveTotalSubtotal - orderDiscountCents);
+
+                    const rawEffectiveTaxableSubtotal = lines.reduce((acc, l) => {
                         if (isBanquet && hasSections && !l.description.startsWith('[SECTION] ')) return acc;
                         if (isExcludedFromTax(l.description)) return acc;
-                        const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null)
-                            ? l.manualPriceCents
-                            : l.unitPriceCents;
-                        return acc + (l.quantity * price);
+                        return acc + getLineEffectiveCents(l);
                     }, 0);
+                    const effectiveTaxableSubtotal = Math.max(0, rawEffectiveTaxableSubtotal - orderDiscountCents);
 
                     const lineDeliveryCents = lines.reduce((acc, l) => {
                         if (isExcludedFromTax(l.description)) {
-                            const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null)
-                                ? l.manualPriceCents
-                                : l.unitPriceCents;
-                            return acc + (l.quantity * price);
+                            return acc + getLineEffectiveCents(l);
                         }
                         return acc;
                     }, 0);
@@ -2720,18 +2763,36 @@ export const useDataStore = create<DataState>()(
                     const defaultVAT = effectiveIsStandardFlow ? 0 : Math.round((effectiveTaxableSubtotal + defaultSC) * taxFeatures.vatRate);
                     const effectiveVAT = manualVatCents !== undefined ? manualVatCents : defaultVAT;
 
-                    const effectiveSubtotalNonDelivery = effectiveTotalSubtotal - lineDeliveryCents;
+                    const effectiveSubtotalNonDelivery = Math.max(0, effectiveTotalSubtotal - lineDeliveryCents);
                     const effectiveTotal = effectiveSubtotalNonDelivery + effectiveDelivery + effectiveSC + effectiveVAT;
 
                     // 3. Discount is the difference between what it SHOULD cost vs what it DOES cost
                     const discount = Math.max(0, standardTotal - effectiveTotal);
 
                     const updatedTotalCents = overrideTotalCents !== undefined ? overrideTotalCents : effectiveTotal;
+                    const updatedDate = meta?.date || currentInvoice?.date || new Date().toISOString().split('T')[0];
+                    const updatedDueDate = meta?.dueDate || currentInvoice?.dueDate || updatedDate;
+
+                    const rebuiltEventItems: DealItem[] = lines
+                        .filter(l => !l.description.startsWith('[SECTION] '))
+                        .map((l, idx) => ({
+                            inventoryItemId: l.id || `line-${idx}`,
+                            name: l.description,
+                            quantity: l.quantity,
+                            priceCents: l.unitPriceCents,
+                            costCents: Math.round(l.unitPriceCents * 0.4),
+                            ...(l.discountCents ? { discountCents: l.discountCents } : {}),
+                            ...(l.manualPriceCents !== undefined ? { manualPriceCents: l.manualPriceCents } : {}),
+                            ...(l.category ? { category: l.category } : {})
+                        }));
 
                     return {
                         invoices: state.invoices.map(inv => inv.id === invoiceId ? {
                             ...inv,
                             lines,
+                            date: updatedDate,
+                            dueDate: updatedDueDate,
+                            ...(meta?.eventDate ? { fulfillmentDate: meta.eventDate } : {}),
                             category: (isCuisine || inv.category === 'Cuisine') ? 'Cuisine' : inv.category,
                             subtotalCents: effectiveTotalSubtotal,
                             taxableSubtotalCents: effectiveTaxableSubtotal,
@@ -2742,12 +2803,21 @@ export const useDataStore = create<DataState>()(
                             manualVatCents: manualVatCents !== undefined ? manualVatCents : inv.manualVatCents,
                             fulfillmentType: fulfillmentType || inv.fulfillmentType,
                             standardTotalCents: standardTotal,
+                            orderDiscountCents: orderDiscountCents > 0 ? orderDiscountCents : undefined,
                             discountCents: overrideTotalCents !== undefined ? Math.max(0, standardTotal - overrideTotalCents) : discount,
                             totalCents: updatedTotalCents,
                             manualSetPriceCents: overrideTotalCents,
-                            customerName: updatedCustomerName || inv.customerName,
-                            dueDate: inv.date
+                            customerName: updatedCustomerName || inv.customerName
                         } : inv),
+                        contacts: (currentInvoice?.contactId && (updatedCustomerName || meta?.customerEmail !== undefined || meta?.customerPhone !== undefined || meta?.deliveryLocation !== undefined))
+                            ? state.contacts.map(c => c.id === currentInvoice.contactId ? {
+                                ...c,
+                                ...(updatedCustomerName ? { name: updatedCustomerName } : {}),
+                                ...(meta?.customerEmail !== undefined ? { email: meta.customerEmail } : {}),
+                                ...(meta?.customerPhone !== undefined ? { phone: meta.customerPhone } : {}),
+                                ...(meta?.deliveryLocation !== undefined ? { address: meta.deliveryLocation } : {})
+                            } : c)
+                            : state.contacts,
                         cateringEvents: state.cateringEvents.map(event => {
                             const eventInvId = event.financials?.invoiceId || (event.financials as any)?.invoice_id;
                             const isMatch = (eventId && event.id === eventId) || (eventInvId === invoiceId);
@@ -2756,6 +2826,19 @@ export const useDataStore = create<DataState>()(
                                 return {
                                     ...event,
                                     customerName: updatedCustomerName || event.customerName,
+                                    eventDate: meta?.eventDate || event.eventDate,
+                                    location: meta?.deliveryLocation !== undefined ? meta.deliveryLocation : event.location,
+                                    items: rebuiltEventItems.length > 0 ? rebuiltEventItems : event.items,
+                                    cuisineDetails: event.cuisineDetails ? {
+                                        ...event.cuisineDetails,
+                                        ...(meta?.deliveryLocation !== undefined ? { deliveryLocation: meta.deliveryLocation } : {}),
+                                        ...(meta?.notes !== undefined ? { notes: meta.notes } : {})
+                                    } : event.cuisineDetails,
+                                    banquetDetails: event.banquetDetails ? {
+                                        ...event.banquetDetails,
+                                        ...(meta?.deliveryLocation !== undefined ? { location: meta.deliveryLocation } : {}),
+                                        ...(meta?.notes !== undefined ? { notes: meta.notes } : {})
+                                    } : event.banquetDetails,
                                     financials: {
                                         ...event.financials,
                                         revenueCents: updatedTotalCents,
@@ -2782,7 +2865,7 @@ export const useDataStore = create<DataState>()(
                 await get().syncWithCloud();
             },
 
-            finalizeInvoice: async (invoiceId: string, lines: InvoiceLine[], overrideTotalCents?: number, eventId?: string, updatedCustomerName?: string, manualDeliveryCents?: number, manualServiceChargeCents?: number, manualVatCents?: number, fulfillmentType?: 'delivery' | 'pickup') => {
+            finalizeInvoice: async (invoiceId: string, lines: InvoiceLine[], overrideTotalCents?: number, eventId?: string, updatedCustomerName?: string, manualDeliveryCents?: number, manualServiceChargeCents?: number, manualVatCents?: number, fulfillmentType?: 'delivery' | 'pickup', meta?: { date?: string; dueDate?: string; eventDate?: string; deliveryLocation?: string; customerEmail?: string; customerPhone?: string; notes?: string; orderDiscountCents?: number }) => {
                 const user = useAuthStore.getState().user;
                 const currentInvoice = get().invoices.find(inv => inv.id === invoiceId);
 
@@ -2804,7 +2887,7 @@ export const useDataStore = create<DataState>()(
                 set((state) => {
                     const currentInv = state.invoices.find(i => i.id === invoiceId);
                     const event = eventId ? state.cateringEvents.find(e => e.id === eventId) : undefined;
-                    const effectiveIsCuisine = (currentInv?.category === 'Cuisine' || event?.orderType === 'Cuisine');
+                    const effectiveIsCuisine = (currentInv?.category === 'Cuisine' || event?.orderType === 'Cuisine' || event?.orderType === 'Standard');
 
                     const isBanquet = (currentInv?.category === 'Banquet' && !effectiveIsCuisine) && lines.some(l => l.description.startsWith('[SECTION] '));
 
@@ -2817,6 +2900,17 @@ export const useDataStore = create<DataState>()(
                             ldesc.includes('menu card') ||
                             ldesc.includes('truck') ||
                             ldesc.includes('rental');
+                    };
+
+                    const getLineEffectiveCents = (l: InvoiceLine) => {
+                        const gross = (l.quantity || 0) * (l.unitPriceCents || 0);
+                        if (l.manualPriceCents !== undefined && l.manualPriceCents !== null) {
+                            return (l.quantity || 0) * l.manualPriceCents;
+                        }
+                        if (l.discountCents && l.discountCents > 0) {
+                            return Math.max(0, gross - l.discountCents);
+                        }
+                        return gross;
                     };
 
                     const standardSubtotal = lines.reduce((acc, l) => {
@@ -2835,29 +2929,24 @@ export const useDataStore = create<DataState>()(
                     const standardTotal = standardSubtotal + standardSC + standardVAT;
 
                     const hasSections = lines.some(l => l.description.startsWith('[SECTION] '));
-                    const effectiveSubtotal = lines.reduce((acc, l) => {
+                    const rawEffectiveSubtotal = lines.reduce((acc, l) => {
                         if (isBanquet && hasSections && !l.description.startsWith('[SECTION] ')) return acc;
-                        const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null)
-                            ? l.manualPriceCents
-                            : l.unitPriceCents;
-                        return acc + (l.quantity * price);
+                        return acc + getLineEffectiveCents(l);
                     }, 0);
 
-                    const effectiveTaxableSubtotal = lines.reduce((acc, l) => {
+                    const orderDiscountCents = Math.max(0, meta?.orderDiscountCents !== undefined ? meta.orderDiscountCents : (currentInv?.orderDiscountCents || 0));
+                    const effectiveSubtotal = Math.max(0, rawEffectiveSubtotal - orderDiscountCents);
+
+                    const rawEffectiveTaxableSubtotal = lines.reduce((acc, l) => {
                         if (isBanquet && hasSections && !l.description.startsWith('[SECTION] ')) return acc;
                         if (isNonFoodItem(l.description)) return acc;
-                        const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null)
-                            ? l.manualPriceCents
-                            : l.unitPriceCents;
-                        return acc + (l.quantity * price);
+                        return acc + getLineEffectiveCents(l);
                     }, 0);
+                    const effectiveTaxableSubtotal = Math.max(0, rawEffectiveTaxableSubtotal - orderDiscountCents);
 
                     const lineDeliveryCents = lines.reduce((acc, l) => {
                         if (isNonFoodItem(l.description)) {
-                            const price = (l.manualPriceCents !== undefined && l.manualPriceCents !== null)
-                                ? l.manualPriceCents
-                                : l.unitPriceCents;
-                            return acc + (l.quantity * price);
+                            return acc + getLineEffectiveCents(l);
                         }
                         return acc;
                     }, 0);
@@ -2883,16 +2972,34 @@ export const useDataStore = create<DataState>()(
                         : currentInv?.manualVatCents;
                     const effectiveVAT = finalManualVAT !== undefined ? finalManualVAT : defaultVAT;
 
-                    const effectiveSubtotalNonDelivery = effectiveSubtotal - lineDeliveryCents;
+                    const effectiveSubtotalNonDelivery = Math.max(0, effectiveSubtotal - lineDeliveryCents);
                     const effectiveTotal = effectiveSubtotalNonDelivery + effectiveDelivery + effectiveSC + effectiveVAT;
                     const discount = Math.max(0, standardTotal - effectiveTotal);
 
                     const updatedTotalCents = overrideTotalCents !== undefined ? overrideTotalCents : effectiveTotal;
+                    const updatedDate = meta?.date || currentInv?.date || new Date().toISOString().split('T')[0];
+                    const updatedDueDate = meta?.dueDate || currentInv?.dueDate || updatedDate;
+
+                    const rebuiltEventItems: DealItem[] = lines
+                        .filter(l => !l.description.startsWith('[SECTION] '))
+                        .map((l, idx) => ({
+                            inventoryItemId: l.id || `line-${idx}`,
+                            name: l.description,
+                            quantity: l.quantity,
+                            priceCents: l.unitPriceCents,
+                            costCents: Math.round(l.unitPriceCents * 0.4),
+                            ...(l.discountCents ? { discountCents: l.discountCents } : {}),
+                            ...(l.manualPriceCents !== undefined ? { manualPriceCents: l.manualPriceCents } : {}),
+                            ...(l.category ? { category: l.category } : {})
+                        }));
 
                     return {
                         invoices: state.invoices.map(inv => inv.id === invoiceId ? {
                             ...inv,
                             lines,
+                            date: updatedDate,
+                            dueDate: updatedDueDate,
+                            ...(meta?.eventDate ? { fulfillmentDate: meta.eventDate } : {}),
                             status: InvoiceStatus.UNPAID,
                             category: effectiveIsCuisine ? 'Cuisine' : inv.category,
                             subtotalCents: effectiveSubtotal,
@@ -2903,12 +3010,21 @@ export const useDataStore = create<DataState>()(
                             manualVatCents: finalManualVAT,
                             fulfillmentType: fulfillmentType || inv.fulfillmentType,
                             standardTotalCents: standardTotal,
+                            orderDiscountCents: orderDiscountCents > 0 ? orderDiscountCents : undefined,
                             discountCents: overrideTotalCents !== undefined ? Math.max(0, standardTotal - overrideTotalCents) : discount,
                             totalCents: updatedTotalCents,
                             manualSetPriceCents: overrideTotalCents,
-                            customerName: updatedCustomerName || inv.customerName,
-                            dueDate: inv.date
+                            customerName: updatedCustomerName || inv.customerName
                         } : inv),
+                        contacts: (currentInv?.contactId && (updatedCustomerName || meta?.customerEmail !== undefined || meta?.customerPhone !== undefined || meta?.deliveryLocation !== undefined))
+                            ? state.contacts.map(c => c.id === currentInv.contactId ? {
+                                ...c,
+                                ...(updatedCustomerName ? { name: updatedCustomerName } : {}),
+                                ...(meta?.customerEmail !== undefined ? { email: meta.customerEmail } : {}),
+                                ...(meta?.customerPhone !== undefined ? { phone: meta.customerPhone } : {}),
+                                ...(meta?.deliveryLocation !== undefined ? { address: meta.deliveryLocation } : {})
+                            } : c)
+                            : state.contacts,
                         cateringEvents: state.cateringEvents.map(event => {
                             const eventInvId = event.financials?.invoiceId || (event.financials as any)?.invoice_id;
                             const isMatch = (eventId && event.id === eventId) || (eventInvId === invoiceId);
@@ -2917,6 +3033,19 @@ export const useDataStore = create<DataState>()(
                                 return {
                                     ...event,
                                     customerName: updatedCustomerName || event.customerName,
+                                    eventDate: meta?.eventDate || event.eventDate,
+                                    location: meta?.deliveryLocation !== undefined ? meta.deliveryLocation : event.location,
+                                    items: rebuiltEventItems.length > 0 ? rebuiltEventItems : event.items,
+                                    cuisineDetails: event.cuisineDetails ? {
+                                        ...event.cuisineDetails,
+                                        ...(meta?.deliveryLocation !== undefined ? { deliveryLocation: meta.deliveryLocation } : {}),
+                                        ...(meta?.notes !== undefined ? { notes: meta.notes } : {})
+                                    } : event.cuisineDetails,
+                                    banquetDetails: event.banquetDetails ? {
+                                        ...event.banquetDetails,
+                                        ...(meta?.deliveryLocation !== undefined ? { location: meta.deliveryLocation } : {}),
+                                        ...(meta?.notes !== undefined ? { notes: meta.notes } : {})
+                                    } : event.banquetDetails,
                                     financials: {
                                         ...event.financials,
                                         revenueCents: updatedTotalCents,

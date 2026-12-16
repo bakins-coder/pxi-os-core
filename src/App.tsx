@@ -38,6 +38,7 @@ import { CustomerAgentStandalone } from './components/CustomerAgentStandalone';
 import { MockupPreview } from './components/MockupPreview';
 import { DiscoveryForm } from './components/Onboarding/DiscoveryForm';
 import { BanquetGuestPortal } from './components/BanquetGuestPortal';
+import { ChristmasShopMenu } from './components/ChristmasShopMenu';
 import { useAuthStore } from './store/useAuthStore';
 import { useDataStore } from './store/useDataStore';
 import { useSettingsStore } from './store/useSettingsStore';
@@ -232,6 +233,16 @@ function AppContent() {
     return <BanquetGuestPortal />;
   }
 
+  // Public Shoppable Xquisite Christmas Menu Intercept (zero-login customer storefront)
+  if (
+    hash.includes('/christmas-menu') ||
+    pathname.includes('/christmas-menu') ||
+    hash.includes('/menu/christmas') ||
+    pathname.includes('/menu/christmas')
+  ) {
+    return <ChristmasShopMenu />;
+  }
+
   // [RECOVERY FIX] Allow authenticated users (who just clicked reset link) to see the update password screen
   // instead of being redirected to Dashboard.
   if (user && location.pathname === '/update-password') {
@@ -244,6 +255,8 @@ function AppContent() {
         <Route path="/login" element={<AuthPage />} />
         <Route path="/update-password" element={<AuthPage initialView="update-password" />} />
         <Route path="/banquet-order" element={<BanquetGuestPortal />} />
+        <Route path="/christmas-menu" element={<ChristmasShopMenu />} />
+        <Route path="/menu/christmas" element={<ChristmasShopMenu />} />
         <Route path="/brochure" element={<PublicBrochure />} />
         <Route path="/invoice/:id" element={<InvoicePrototype />} />
         <Route path="/monitor/:token" element={<ExternalMonitor />} />
@@ -312,6 +325,8 @@ function AppContent() {
         <Route path="/customer-portal" element={<CustomerPortal />} />
         <Route path="/procurement" element={<ProtectedRoute user={user} requiredPermission="access:procurement" allowedRoles={[Role.ADMIN, Role.MANAGER, Role.PROCUREMENT, Role.LOGISTICS, Role.FINANCE]}><Procurement /></ProtectedRoute>} />
         <Route path="/brochure" element={<PublicBrochure />} />
+        <Route path="/christmas-menu" element={<ChristmasShopMenu />} />
+        <Route path="/menu/christmas" element={<ChristmasShopMenu />} />
         <Route path="/invoice/:id" element={<InvoicePrototype />} />
         <Route path="/monitor/:token" element={<ExternalMonitor />} />
         <Route path="/omni-agent" element={<CustomerAgentStandalone />} />
@@ -328,12 +343,21 @@ function AppContent() {
 }
 
 function App() {
+  const isPublicCustomerRoute =
+    typeof window !== 'undefined' &&
+    (window.location.hash.includes('/christmas-menu') ||
+      window.location.pathname.includes('/christmas-menu') ||
+      window.location.hash.includes('/menu/christmas') ||
+      window.location.pathname.includes('/menu/christmas') ||
+      window.location.hash.includes('/banquet-order') ||
+      window.location.pathname.includes('/banquet-order'));
+
   return (
     <HashRouter>
       <ErrorBoundary>
         <AppContent />
-        <PWAInstallPrompt />
-        <AppUpdateNotification />
+        {!isPublicCustomerRoute && <PWAInstallPrompt />}
+        {!isPublicCustomerRoute && <AppUpdateNotification />}
       </ErrorBoundary>
     </HashRouter>
   );

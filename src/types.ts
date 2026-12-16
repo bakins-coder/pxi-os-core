@@ -418,7 +418,7 @@ export interface Contact {
   preferences?: Record<string, any>;
   documentLinks?: DocumentLink[];
 }
-export interface DealItem { inventoryItemId: string; name: string; quantity: number; priceCents: number; costCents: number; }
+export interface DealItem { inventoryItemId: string; name: string; quantity: number; priceCents: number; costCents: number; discountCents?: number; manualPriceCents?: number; category?: string; }
 export interface OrganizationSettings { id: string; name: string; type: IndustryType; secondaryTypes?: IndustryType[]; currency: string; setupComplete: boolean; enabledModules: AppModule[]; agentMode: AIAgentMode; brandColor: string; firs_tin?: string; annual_turnover_cents?: number; integrations: string[]; apiKeys: { label: string; key: string }[]; logo?: string; address?: string; contactPhone?: string; contactPerson?: { name: string; firstName?: string; middleName?: string; lastName?: string; title?: string; gender?: 'Male' | 'Female'; email: string; jobTitle: string }; size?: string; bankInfo?: { bankName: string; accountName: string; accountNumber: string; }; terminology?: Record<string, string>; }
 export interface User { id: string; name: string; email: string; role: Role; avatar: string; companyId?: string; isSuperAdmin?: boolean; permissionTags?: string[]; staffId?: string; hiddenMenuItems?: string[]; }
 export interface BookkeepingEntry { id: string; date: string; type: 'Inflow' | 'Outflow'; category: string; description: string; amountCents: number; referenceId?: string; contactId?: string; paymentMethod?: string; companyId?: string; }
@@ -522,7 +522,8 @@ export interface InvoiceLine {
   description: string;
   quantity: number;
   unitPriceCents: number;
-  manualPriceCents?: number; // Optional override for line-item discount
+  manualPriceCents?: number; // Optional override for discounted unit price
+  discountCents?: number; // Optional flat discount amount off the line total
   category?: string; // Preserve category for auto-structuring
 }
 
@@ -534,6 +535,7 @@ export interface Invoice {
   customerName?: string;
   date: string;
   dueDate: string;
+  fulfillmentDate?: string;
   status: InvoiceStatus;
   type: 'Sales' | 'Purchase';
   category?: string;
@@ -546,6 +548,7 @@ export interface Invoice {
   paidAmountCents: number;
   manualSetPriceCents?: number;
   discountCents?: number;
+  orderDiscountCents?: number;
   standardTotalCents?: number;
   manualDeliveryCents?: number;
   manualServiceChargeCents?: number;

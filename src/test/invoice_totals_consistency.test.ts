@@ -66,4 +66,150 @@ describe('Invoice Totals & Bank Details Consistency', () => {
         expect(bankDetails[0].bank).toBe('FirstBank');
         expect(bankDetails[0].acc).toBe('999888777');
     });
+
+    it('fits a 6-item pro-forma invoice onto a single page with Bank Details placed strictly after Total Amount Due', async () => {
+        const mrsAleroInvoice: Invoice = {
+            id: 'inv-alero-1',
+            number: 'SALES-1797420874273',
+            date: '2026-12-16',
+            dueDate: '2026-12-16',
+            contactId: 'con-alero',
+            customerName: 'Mrs Alero',
+            type: 'Sales',
+            status: InvoiceStatus.PROFORMA,
+            category: 'Cuisine',
+            fulfillmentType: 'delivery',
+            lines: [
+                { id: '1', description: 'Chicken Spring Rolls (10ppl)', quantity: 1, unitPriceCents: 3400000 },
+                { id: '2', description: 'Moi Moi - egg (5ppl)', quantity: 1, unitPriceCents: 600000 },
+                { id: '3', description: 'Moi Moi - fish (5ppl)', quantity: 1, unitPriceCents: 600000 },
+                { id: '4', description: 'Jollof Rice (10ppl)', quantity: 1, unitPriceCents: 4500000 },
+                { id: '5', description: 'Special Coconut Fried Rice (10ppl)', quantity: 1, unitPriceCents: 6500000 },
+                { id: '6', description: 'Caeser Salad (10ppl)', quantity: 1, unitPriceCents: 6500000 }
+            ],
+            totalCents: 22100000,
+            paidAmountCents: 0,
+            createdAt: '2026-12-16T00:00:00Z',
+            updatedAt: '2026-12-16T00:00:00Z'
+        };
+
+        const doc = await generateInvoicePDF(
+            mrsAleroInvoice,
+            { id: 'con-alero', name: 'Mrs Alero', type: 'Customer', sentimentScore: 100 } as any,
+            mockSettings,
+            { save: false, returnDoc: true }
+        ) as any;
+
+        expect(doc).toBeTruthy();
+        expect(doc.getNumberOfPages()).toBe(1);
+
+        // Inspect page 1 PDF stream to confirm TOTAL AMOUNT DUE precedes Payment Information & Bank Details
+        const pageContent: string = (doc.internal.pages[1] || []).join('\n');
+        const totalIdx = pageContent.indexOf('TOTAL AMOUNT DUE');
+        const paymentIdx = pageContent.indexOf('Payment Information');
+        const bankIdx = pageContent.indexOf('Bank Details:');
+        expect(totalIdx).toBeGreaterThan(-1);
+        expect(paymentIdx).toBeGreaterThan(totalIdx);
+        expect(bankIdx).toBeGreaterThan(paymentIdx);
+    });
+
+    it('cleanly paginates a 22-item invoice without clipping totals or bank details', async () => {
+        const longLines = Array.from({ length: 22 }, (_, i) => ({
+            id: `l-${i + 1}`,
+            description: `Catering Dish Item #${i + 1} (10ppl)`,
+            quantity: 1,
+            unitPriceCents: 1500000
+        }));
+
+        const longInvoice: Invoice = {
+            id: 'inv-long-1',
+            number: 'SALES-LONG-001',
+            date: '2026-12-16',
+            dueDate: '2026-12-16',
+            contactId: 'con-long',
+            customerName: 'Mrs Alero',
+            type: 'Sales',
+            status: InvoiceStatus.PROFORMA,
+            category: 'Cuisine',
+            fulfillmentType: 'delivery',
+            lines: longLines,
+            totalCents: 22 * 1500000,
+            paidAmountCents: 0,
+            createdAt: '2026-12-16T00:00:00Z',
+            updatedAt: '2026-12-16T00:00:00Z'
+        };
+
+        const doc = await generateInvoicePDF(
+            longInvoice,
+            { id: 'con-long', name: 'Mrs Alero', type: 'Customer', sentimentScore: 100 } as any,
+            mockSettings,
+            { save: false, returnDoc: true }
+        ) as any;
+
+        expect(doc).toBeTruthy();
+        expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(2);
+    });
+
+    it('resolves Fulfillment Date from linked catering event and respects dueDate on PDF', async () => {
+        const { useDataStore } = await import('../store/useDataStore');
+        const prevEvents = useDataStore.getState().cateringEvents;
+        useDataStore.setState({
+            cateringEvents: [
+                ...prevEvents,
+                {
+                    id: 'evt-timi-test',
+                    customerName: 'Timi Adesanya',
+                    eventDate: '2026-12-25',
+                    orderType: 'Cuisine',
+                    status: 'Confirmed',
+                    financials: { invoiceId: 'inv-timi-test' }
+                } as any
+            ]
+        });
+
+        try {
+            const timiInvoice: Invoice = {
+                id: 'inv-timi-test',
+                number: 'SALES-1797444288447',
+                date: '2026-12-16',
+                dueDate: '2026-12-20',
+                contactId: 'con-timi',
+                customerName: 'Timi Adesanya',
+                type: 'Sales',
+                status: InvoiceStatus.PROFORMA,
+                category: 'Cuisine',
+                fulfillmentType: 'delivery',
+                lines: [
+                    { id: '1', description: 'Brioche and Butter (10ppl)', quantity: 1, unitPriceCents: 150000 },
+                    { id: '2', description: 'Goat Meat Pepper Soup (10ppl)', quantity: 1, unitPriceCents: 7500000 },
+                    { id: '3', description: 'Quarter-slow Roasted Chicken with Fried Rice (10ppl)', quantity: 1, unitPriceCents: 15000000 },
+                    { id: '4', description: 'Roast Potatoes (10ppl)', quantity: 1, unitPriceCents: 3000000 },
+                    { id: '5', description: 'Jollof Rice (10ppl)', quantity: 1, unitPriceCents: 4500000 },
+                    { id: '6', description: 'Prawn Sauce (10ppl)', quantity: 1, unitPriceCents: 6500000 },
+                    { id: '7', description: 'Plantain (10ppl)', quantity: 1, unitPriceCents: 1200000 },
+                    { id: '8', description: 'Ayamshe n Ofada rice with Fried Fish (10ppl)', quantity: 1, unitPriceCents: 14000000 },
+                    { id: '9', description: 'Apple & Blackberry Crumble', quantity: 1, unitPriceCents: 8500000 }
+                ],
+                totalCents: 60350000,
+                paidAmountCents: 0,
+                createdAt: '2026-12-16T00:00:00Z',
+                updatedAt: '2026-12-16T00:00:00Z'
+            };
+
+            const doc = await generateInvoicePDF(
+                timiInvoice,
+                { id: 'con-timi', name: 'Timi Adesanya', type: 'Customer', sentimentScore: 100 } as any,
+                mockSettings,
+                { save: false, returnDoc: true }
+            ) as any;
+
+            expect(doc.getNumberOfPages()).toBe(1);
+            const pageContent: string = (doc.internal.pages[1] || []).join('\n');
+            expect(pageContent).toContain('25 Dec 2026');
+            expect(pageContent).toContain('20 Dec 2026');
+            expect(pageContent).toContain('16 Dec 2026');
+        } finally {
+            useDataStore.setState({ cateringEvents: prevEvents });
+        }
+    });
 });

@@ -45,14 +45,14 @@ export const checkCloudHealth = async () => {
 // --- Database Schema Whitelists ---
 const SCHEMA_WHITELISTS: Record<string, string[]> = {
   catering_events: ['id', 'company_id', 'organization_id', 'customer_name', 'deal_id', 'event_date', 'guest_count', 'status', 'financials', 'cuisine_details'],
-  invoices: ['id', 'company_id', 'number', 'contact_id', 'customer_name', 'category', 'fulfillment_type', 'date', 'due_date', 'status', 'type', 'total_cents', 'subtotal_cents', 'service_charge_cents', 'vat_cents', 'paid_amount_cents', 'manual_set_price_cents', 'manual_delivery_cents', 'manual_service_charge_cents', 'manual_vat_cents', 'discount_cents', 'standard_total_cents', 'lines'],
+  invoices: ['id', 'company_id', 'number', 'contact_id', 'customer_name', 'category', 'fulfillment_type', 'fulfillment_date', 'date', 'due_date', 'status', 'type', 'total_cents', 'subtotal_cents', 'service_charge_cents', 'vat_cents', 'paid_amount_cents', 'manual_set_price_cents', 'manual_delivery_cents', 'manual_service_charge_cents', 'manual_vat_cents', 'discount_cents', 'standard_total_cents', 'lines'],
   requisitions: ['id', 'company_id', 'type', 'category', 'item_name', 'ingredient_id', 'quantity', 'price_per_unit_cents', 'total_amount_cents', 'requestor_id', 'requestor_name', 'status', 'reference_id', 'notes', 'source_account_id', 'unit', 'pack_count', 'pack_size', 'pack_type'],
   projects: ['id', 'company_id', 'name', 'client_contact_id', 'status', 'start_date', 'end_date', 'budget_cents', 'progress', 'reference_id', 'ai_alerts'],
   tasks: ['id', 'company_id', 'project_id', 'title', 'description', 'assignee_id', 'assignee_role', 'due_date', 'priority', 'status', 'created_at'],
   contacts: ['id', 'company_id', 'name', 'type', 'email', 'phone', 'address', 'customer_type'],
   employees: ['id', 'organization_id', 'name', 'first_name', 'last_name', 'title', 'role', 'email', 'phone', 'phone_number', 'salary_cents', 'health_notes', 'gender', 'dob', 'date_of_employment', 'staff_id', 'user_id', 'avatar', 'id_card_issued_date', 'kpis'],
   ingredients: ['id', 'organization_id', 'name', 'category', 'unit', 'stock_level', 'current_cost_cents', 'image_url', 'reorder_point', 'shelf_life_days', 'preferred_supplier_id', 'last_pack_count', 'last_pack_size', 'last_pack_type'],
-  products: ['id', 'organization_id', 'name', 'description', 'price_cents', 'category_id', 'product_category_id', 'cuisine', 'image_url', 'is_active', 'lead_time_minutes', 'normalized_name', 'created_at'],
+  products: ['id', 'organization_id', 'name', 'description', 'price_cents', 'category_id', 'product_category_id', 'cuisine', 'image_url', 'is_active', 'lead_time_minutes', 'created_at'],
   reusable_items: ['id', 'organization_id', 'name', 'description', 'price_cents', 'stock_quantity', 'stock_level', 'category', 'category_id', 'unit_id', 'image', 'image_url'],
   rental_items: ['id', 'organization_id', 'name', 'replacement_cost_cents', 'supplier_id', 'category_id', 'unit_id', 'image_url'],
   assets: ['id', 'organization_id', 'name', 'asset_class', 'acquisition_cost_cents', 'acquisition_date', 'residual_value_cents', 'serial_no', 'location_id', 'category_id', 'image_url', 'normalized_name'],
@@ -127,6 +127,11 @@ const mapOutgoingRow = (newItem: any) => {
     'requestorName': 'requestor_name',
     'packedUnits': 'packed_units',
     'fulfillmentType': 'fulfillment_type',
+    'fulfillmentDate': 'fulfillment_date',
+    'subtotalCents': 'subtotal_cents',
+    'serviceChargeCents': 'service_charge_cents',
+    'vatCents': 'vat_cents',
+    'discountCents': 'discount_cents',
     'manualDeliveryCents': 'manual_delivery_cents',
     'manualServiceChargeCents': 'manual_service_charge_cents',
     'manualVatCents': 'manual_vat_cents',
@@ -288,6 +293,7 @@ export const mapIncomingRow = (tableName: string, item: any) => {
     'start_date': 'startDate',
     'paid_amount_cents': 'paidAmountCents',
     'due_date': 'dueDate',
+    'fulfillment_date': 'fulfillmentDate',
     'stock_quantity': 'stockQuantity',
     'stock_level': 'stockLevel',
     'cost_price_cents': 'costPriceCents',
@@ -330,7 +336,17 @@ export const mapIncomingRow = (tableName: string, item: any) => {
     'pack_type': 'packType',
     'requestor_name': 'requestorName',
     'account_number': 'accountNumber',
-    'institution_name': 'bankName'
+    'institution_name': 'bankName',
+    'subtotal_cents': 'subtotalCents',
+    'service_charge_cents': 'serviceChargeCents',
+    'vat_cents': 'vatCents',
+    'discount_cents': 'discountCents',
+    'standard_total_cents': 'standardTotalCents',
+    'manual_set_price_cents': 'manualSetPriceCents',
+    'manual_delivery_cents': 'manualDeliveryCents',
+    'manual_service_charge_cents': 'manualServiceChargeCents',
+    'manual_vat_cents': 'manualVatCents',
+    'fulfillment_type': 'fulfillmentType'
   };
 
   Object.entries(mappings).forEach(([snake, camel]) => {
