@@ -532,9 +532,41 @@ export const ChristmasShopMenu: React.FC = () => {
         </div>
       </section>
 
+      {/* Prominent Mistletoe & Wreath Season's Greetings Welcome Ribbon */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
+        <div className="relative rounded-3xl bg-gradient-to-r from-[#FAF3E8] via-[#FCF9F4] to-[#FAF3E8] border border-[#E5D9C7] px-5 sm:px-8 py-4 sm:py-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm overflow-hidden">
+          <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
+            <img
+              src="/xquisite-christmas/christmas-mistletoe.jpg"
+              alt="Festive Hanging Christmas Mistletoe"
+              className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover border-2 border-[#E2D2B8] bg-[#FCF9F4] shrink-0 shadow-md"
+            />
+            <div className="text-center sm:text-left">
+              <p className="text-[11px] font-black uppercase tracking-[0.22em] text-[#214E34]">
+                Under the Mistletoe · Merry Christmas from Xquisite
+              </p>
+              <h2
+                className="text-lg sm:text-2xl font-serif font-bold text-[#7A1F2B] leading-snug mt-0.5"
+                style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif' }}
+              >
+                Festive Feasts Crafted for Unforgettable Holiday Gatherings
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                Every dish serves 10 · Curated fresh for Christmas Eve, Christmas Day &amp; New Year celebrations
+              </p>
+            </div>
+          </div>
+          <img
+            src="/xquisite-christmas/christmas-wreath.jpg"
+            alt="Festive Evergreen Christmas Wreath"
+            className="hidden md:block w-28 h-28 rounded-full object-cover border-2 border-[#E2D2B8] bg-[#FCF9F4] shrink-0 shadow-md"
+          />
+        </div>
+      </section>
+
       {/* Signature Xquisite Food Carousel */}
       <section
-        className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-4"
+        className="max-w-6xl mx-auto px-4 sm:px-6 pt-7 pb-4"
         onMouseEnter={() => setIsCarouselPaused(true)}
         onMouseLeave={() => setIsCarouselPaused(false)}
       >
@@ -722,8 +754,9 @@ export const ChristmasShopMenu: React.FC = () => {
             </button>
           </div>
         ) : (
-          groupedSections.map(([sectionName, sectionItems]) => (
-            <section key={sectionName} className="space-y-5">
+          groupedSections.map(([sectionName, sectionItems], secIdx) => (
+            <React.Fragment key={sectionName}>
+            <section className="space-y-5">
               <div className="flex items-end justify-between border-b border-[#E5D9C7] pb-3">
                 <div>
                   <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#7A1F2B] tracking-tight">
@@ -894,6 +927,52 @@ export const ChristmasShopMenu: React.FC = () => {
                 })}
               </div>
             </section>
+
+            {/* Prominent Decorated Christmas Tree Festive Feature (strategically placed right after The Christmas Table) */}
+            {secIdx === 0 && (
+              <section className="rounded-3xl overflow-hidden bg-[#241210] border border-[#E5D9C7] shadow-xl grid grid-cols-1 md:grid-cols-12">
+                <div className="md:col-span-5 relative min-h-[280px] sm:min-h-[340px]">
+                  <img
+                    src="/xquisite-christmas/christmas-tree.jpg"
+                    alt="Decorated Luxury Christmas Tree & Dining Table"
+                    className="absolute inset-0 w-full h-full object-cover object-center"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-black/25 via-transparent to-[#241210]/65" />
+                </div>
+                <div className="md:col-span-7 p-6 sm:p-10 flex flex-col justify-center bg-gradient-to-br from-[#2B0E14] via-[#3A121A] to-[#1E3B2B] text-white relative overflow-hidden">
+                  <div className="inline-flex items-center gap-1.5 self-start px-3 py-1 rounded-full bg-[#F5D08A]/15 border border-[#F5D08A]/35 text-[#F5D08A] text-[10px] font-black uppercase tracking-[0.2em] mb-3">
+                    <Snowflake size={11} /> Celebrate Around the Xquisite Tree &amp; Table
+                  </div>
+                  <h3
+                    className="text-2xl sm:text-3xl font-serif font-bold text-white leading-tight"
+                    style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif' }}
+                  >
+                    Hosting Family, Friends, or Corporate Guests This Christmas?
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#F4E9DC]/90 mt-2.5 leading-relaxed max-w-xl">
+                    From our imported French <strong className="text-[#F5D08A]">Dinde de Noël</strong> and
+                    slow-roasted lamb to smoky festive Jollof, peppered jumbo snails, and homemade desserts —
+                    curate your entire holiday table and settle seamlessly by direct bank transfer.
+                  </p>
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    {(['Signature Mains', 'A Few Festive Extras', 'Desserts'] as const).map((sec) => (
+                      <button
+                        key={`jump-${sec}`}
+                        type="button"
+                        onClick={() => {
+                          setActiveSection(sec);
+                          window.scrollTo({ top: 520, behavior: 'smooth' });
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-[#F5D08A] hover:text-[#2B1B18] border border-white/20 text-white text-xs font-bold transition-all"
+                      >
+                        Explore {sec} →
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            )}
+            </React.Fragment>
           ))
         )}
 
@@ -906,21 +985,28 @@ export const ChristmasShopMenu: React.FC = () => {
               className="w-full h-full object-cover object-center opacity-75"
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[#2B0C11]/90 via-[#2B0C11]/70 to-[#214E34]/65" />
-            <div className="absolute inset-0 px-6 sm:px-8 flex items-center gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#F5D08A] text-[#2B1B18] flex items-center justify-center shrink-0 shadow-lg">
-                <Building2 size={24} />
+            <div className="absolute inset-0 px-6 sm:px-8 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#F5D08A] text-[#2B1B18] flex items-center justify-center shrink-0 shadow-lg">
+                  <Building2 size={24} />
+                </div>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#F5D08A]">
+                    Seamless Festive Ordering
+                  </p>
+                  <h3 className="text-lg sm:text-xl font-serif font-bold text-white">
+                    Pay Easily by Bank Transfer
+                  </h3>
+                  <p className="text-xs text-[#F4E9DC]/90">
+                    Select your festive dishes, confirm your basket, and transfer directly to Xquisite Cuisine.
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#F5D08A]">
-                  Seamless Festive Ordering
-                </p>
-                <h3 className="text-lg sm:text-xl font-serif font-bold text-white">
-                  Pay Easily by Bank Transfer
-                </h3>
-                <p className="text-xs text-[#F4E9DC]/90">
-                  Select your festive dishes, confirm your basket, and transfer directly to Xquisite Cuisine.
-                </p>
-              </div>
+              <img
+                src="/xquisite-christmas/christmas-wreath.jpg"
+                alt="Christmas Wreath"
+                className="hidden sm:block w-20 h-20 rounded-full object-cover border-2 border-[#F5D08A]/50 shadow-lg shrink-0"
+              />
             </div>
           </div>
 

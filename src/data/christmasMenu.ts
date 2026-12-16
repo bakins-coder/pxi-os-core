@@ -65,7 +65,7 @@ export const CHRISTMAS_SHOWCASE_SLIDES: ShowcaseSlide[] = [
   },
   {
     id: 'slide-jollof',
-    menuItemId: 'xmas-special-fried-rice',
+    menuItemId: 'xmas-festive-jollof-rice',
     badge: 'Xquisite Kitchen · Festive Classics',
     title: 'Festive Jollof & Xquisite Special Fried Rice',
     subtitle: 'Authentic smoky party Jollof and Xquisite Special Fried Rice prepared fresh for your Christmas gathering.',
@@ -142,7 +142,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     price: 600000,
     servesLabel: 'Serves 10',
     featured: true,
-    image: '/xquisite-food/roast-chicken-trimmings.jpg'
+    image: '/xquisite-dishes/adie-odun.jpg'
   },
   {
     id: 'xmas-leg-of-lamb',
@@ -164,7 +164,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Extras',
     price: 55000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/vegetable-salad-display.jpg'
+    image: '/xquisite-dishes/steamed-vegetables.jpg'
   },
   {
     id: 'xmas-pigs-in-a-blanket',
@@ -173,7 +173,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Extras',
     price: 55000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-christmas/christmas-table-hero.jpg'
+    image: '/xquisite-dishes/pigs-in-a-blanket.jpg'
   },
   {
     id: 'xmas-gravy',
@@ -182,7 +182,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Extras',
     price: 25000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/braised-lamb-roast-veg.jpg'
+    image: '/xquisite-dishes/gravy.jpg'
   },
   {
     id: 'xmas-pepper-sauce',
@@ -191,7 +191,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Extras',
     price: 15000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/ofada-ayamashe.jpg'
+    image: '/xquisite-dishes/pepper-sauce.jpg'
   },
 
   // STARTERS & ACCOMPANIMENTS
@@ -202,7 +202,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Starters & Accompaniments',
     price: 15000,
     servesLabel: 'Basket of 10 rolls',
-    image: '/xquisite-christmas/christmas-table-hero.jpg'
+    image: '/xquisite-dishes/brioche-butter.jpg'
   },
   {
     id: 'xmas-goat-meat-pepper-soup',
@@ -220,7 +220,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Starters & Accompaniments',
     price: 95000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/shrimp-cocktail.jpg'
+    image: '/xquisite-dishes/prawn-tempura.jpg'
   },
   {
     id: 'xmas-chicken-satay',
@@ -229,7 +229,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Starters & Accompaniments',
     price: 45000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/roast-chicken-trimmings.jpg'
+    image: '/xquisite-dishes/chicken-satay.jpg'
   },
   {
     id: 'xmas-salt-pepper-mini-spare-ribs',
@@ -238,7 +238,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Starters & Accompaniments',
     price: 55000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/braised-lamb-roast-veg.jpg'
+    image: '/xquisite-dishes/salt-pepper-mini-spare-ribs.jpg'
   },
   {
     id: 'xmas-prawn-mayo',
@@ -247,7 +247,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Starters & Accompaniments',
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/shrimp-cocktail.jpg'
+    image: '/xquisite-dishes/prawn-mayo.jpg'
   },
   {
     id: 'xmas-chicken-spring-roll',
@@ -256,7 +256,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Starters & Accompaniments',
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/noodles-fried-rice-prawns.jpg'
+    image: '/xquisite-dishes/chicken-spring-roll.jpg'
   },
 
   // SIGNATURE MAINS
@@ -277,7 +277,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Signature Mains',
     price: 150000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/roast-chicken-trimmings.jpg'
+    image: '/xquisite-dishes/quarter-slow-roasted-chicken.jpg'
   },
   {
     id: 'xmas-ayamashe-ofada-rice',
@@ -304,7 +304,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Signature Mains',
     price: 57000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/efo-riro-pounded-yam.jpg'
+    image: '/xquisite-dishes/efo-elegusi-pounded-yam.jpg'
   },
 
   // RICE, SWALLOWS & SIDES
@@ -336,7 +336,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     subSection: 'Rice & Swallows',
     price: 65000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/noodles-fried-rice-prawns.jpg'
+    image: '/xquisite-dishes/special-coconut-fried-rice.jpg'
   },
   {
     id: 'xmas-pounded-yam',
@@ -346,7 +346,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     subSection: 'Rice & Swallows',
     price: 12000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/efo-riro-pounded-yam.jpg'
+    image: '/xquisite-dishes/pounded-yam.jpg'
   },
   {
     id: 'xmas-plantain',
@@ -356,7 +356,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     subSection: 'Sides',
     price: 12000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/ewa-agoyin-plantain.jpg'
+    image: '/xquisite-dishes/fried-plantain.jpg'
   },
   {
     id: 'xmas-meatballs',
@@ -366,7 +366,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     subSection: 'Sides',
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/braised-lamb-roast-veg.jpg'
+    image: '/xquisite-dishes/meatballs.jpg'
   },
   {
     id: 'xmas-moi-moi',
@@ -377,7 +377,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     price: 12000,
     servesLabel: 'Serves 10',
     optionPrompt: 'Specify egg or fish in order notes',
-    image: '/xquisite-food/jollof-fried-rice-platter.jpg'
+    image: '/xquisite-dishes/moi-moi.jpg'
   },
 
   // A FEW FESTIVE EXTRAS
@@ -393,7 +393,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
       { id: 'medium', label: 'Medium', price: 95000 },
       { id: 'small', label: 'Small', price: 65000 }
     ],
-    image: '/xquisite-food/ofada-ayamashe.jpg'
+    image: '/xquisite-dishes/peppered-jumbo-snails.jpg'
   },
   {
     id: 'xmas-goatmeat-kebab',
@@ -402,7 +402,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'A Few Festive Extras',
     price: 65000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/goat-meat-pepper-soup.jpg'
+    image: '/xquisite-dishes/goatmeat-kebab.jpg'
   },
   {
     id: 'xmas-eja-osan',
@@ -411,7 +411,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'A Few Festive Extras',
     price: 150000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/grilled-salmon-veg.jpg'
+    image: '/xquisite-dishes/eja-osan.jpg'
   },
   {
     id: 'xmas-prawn-sauce',
@@ -420,7 +420,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'A Few Festive Extras',
     price: 65000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/creamy-prawn-pasta.jpg'
+    image: '/xquisite-dishes/prawn-sauce.jpg'
   },
 
   // VEGETARIAN
@@ -431,7 +431,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Vegetarian',
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/efo-riro-pounded-yam.jpg'
+    image: '/xquisite-dishes/steamed-efo-riro-veg.jpg'
   },
   {
     id: 'xmas-stir-fried-cabbage',
@@ -440,7 +440,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Vegetarian',
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/vegetable-salad-display.jpg'
+    image: '/xquisite-dishes/stir-fried-cabbage.jpg'
   },
   {
     id: 'xmas-veg-stir-fried-noodles',
@@ -459,7 +459,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Vegetarian',
     price: 65000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/vegetable-salad-display.jpg'
+    image: '/xquisite-dishes/caesar-salad.jpg'
   },
   {
     id: 'xmas-butternut-squash-soup',
@@ -468,7 +468,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Vegetarian',
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/fish-pepper-soup.jpg'
+    image: '/xquisite-dishes/butternut-squash-soup.jpg'
   },
   {
     id: 'xmas-mushroom-leek-pie',
@@ -477,7 +477,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Vegetarian',
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/apple-blackberry-crumble.jpg'
+    image: '/xquisite-dishes/mushroom-leek-pie.jpg'
   },
 
   // STAFF MENU
@@ -488,7 +488,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Staff Menu',
     price: 35000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/jollof-fried-rice-platter.jpg'
+    image: '/xquisite-dishes/local-jollof-rice.jpg'
   },
   {
     id: 'xmas-staff-stewed-chicken',
@@ -497,7 +497,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Staff Menu',
     price: 35000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/roast-chicken-trimmings.jpg'
+    image: '/xquisite-dishes/stewed-chicken.jpg'
   },
   {
     id: 'xmas-staff-peppered-turkey',
@@ -506,7 +506,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Staff Menu',
     price: 45000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/chicken-pepper-soup.jpg'
+    image: '/xquisite-dishes/peppered-turkey.jpg'
   },
   {
     id: 'xmas-staff-beef-stew-pomo',
@@ -515,7 +515,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Staff Menu',
     price: 45000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/yam-pottage-fish.jpg'
+    image: '/xquisite-dishes/beef-stew-pomo-egg.jpg'
   },
 
   // KIDS' MENU
@@ -526,7 +526,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: "Kids' Menu",
     price: 25000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/roast-chicken-trimmings.jpg'
+    image: '/xquisite-dishes/chicken-wings.jpg'
   },
   {
     id: 'xmas-kids-corn-on-the-cob',
@@ -535,7 +535,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: "Kids' Menu",
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-christmas/christmas-table-hero.jpg'
+    image: '/xquisite-dishes/corn-on-the-cob.jpg'
   },
   {
     id: 'xmas-kids-jollof-rice',
@@ -544,7 +544,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: "Kids' Menu",
     price: 45000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/jollof-fried-rice-platter.jpg'
+    image: '/xquisite-dishes/kids-jollof-rice.jpg'
   },
   {
     id: 'xmas-kids-mini-chicken-pies',
@@ -553,7 +553,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: "Kids' Menu",
     price: 18000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-christmas/christmas-desserts-feast.jpg'
+    image: '/xquisite-dishes/mini-chicken-pies.jpg'
   },
   {
     id: 'xmas-kids-micro-mini-drumsticks',
@@ -562,7 +562,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: "Kids' Menu",
     price: 25000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/roast-chicken-trimmings.jpg'
+    image: '/xquisite-dishes/micro-mini-drumsticks.jpg'
   },
   {
     id: 'xmas-kids-french-fries',
@@ -571,7 +571,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: "Kids' Menu",
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/ewa-agoyin-plantain.jpg'
+    image: '/xquisite-dishes/french-fries.jpg'
   },
   {
     id: 'xmas-kids-bbq-spare-ribs',
@@ -580,7 +580,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: "Kids' Menu",
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/braised-lamb-roast-veg.jpg'
+    image: '/xquisite-dishes/bbq-spare-ribs.jpg'
   },
   {
     id: 'xmas-kids-sweet-sour-chicken',
@@ -589,7 +589,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: "Kids' Menu",
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/noodles-fried-rice-prawns.jpg'
+    image: '/xquisite-dishes/sweet-and-sour-chicken.jpg'
   },
   {
     id: 'xmas-kids-mongolian-beef',
@@ -598,7 +598,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: "Kids' Menu",
     price: null,
     servesLabel: 'Serves 10',
-    image: '/xquisite-food/chinese-fried-rice.jpg'
+    image: '/xquisite-dishes/mongolian-beef.jpg'
   },
   {
     id: 'xmas-kids-cupcakes',
@@ -607,7 +607,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: "Kids' Menu",
     price: 55000,
     servesLabel: 'Serves 10',
-    image: '/xquisite-christmas/christmas-desserts-feast.jpg'
+    image: '/xquisite-dishes/festive-cupcakes.jpg'
   },
 
   // DESSERTS
@@ -629,7 +629,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     price: 95000,
     servesLabel: '10 inches · Serves 10',
     featured: true,
-    image: '/xquisite-christmas/christmas-desserts-feast.jpg'
+    image: '/xquisite-dishes/chocolate-indulgence-cake.jpg'
   },
   {
     id: 'xmas-strawberry-gateau',
@@ -639,7 +639,7 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     price: 120000,
     servesLabel: '8 inches · Serves 10',
     featured: true,
-    image: '/xquisite-christmas/christmas-desserts-feast.jpg'
+    image: '/xquisite-dishes/strawberry-gateau.jpg'
   },
   {
     id: 'xmas-pineapple-upside-down-cake',
@@ -648,35 +648,77 @@ export const XQUISITE_CHRISTMAS_MENU: ChristmasMenuItem[] = [
     section: 'Desserts',
     price: 85000,
     servesLabel: '10 inches · Serves 10',
-    image: '/xquisite-food/apple-blackberry-crumble.jpg'
+    image: '/xquisite-dishes/pineapple-upside-down-cake.jpg'
   }
 ];
 
 /**
- * Smart Xquisite food photo resolver for any menu item name across the app (Brochure, MenuCard, etc.)
+ * Exact dish-matched food photo resolver for any menu item name across the app (Brochure, MenuCard, etc.)
  */
 export const resolveXquisiteFoodImage = (name: string, category?: string): string => {
   const n = `${name || ''} ${category || ''}`.toLowerCase();
-  if (n.includes('turkey') || n.includes('dinde') || n.includes('pigs in a blanket')) return '/xquisite-christmas/christmas-table-hero.jpg';
-  if (n.includes('crumble') || n.includes('pie') || n.includes('pineapple')) return '/xquisite-food/apple-blackberry-crumble.jpg';
-  if (n.includes('chocolate') || n.includes('strawberry') || n.includes('gateau') || n.includes('cake') || n.includes('cupcake')) return '/xquisite-christmas/christmas-desserts-feast.jpg';
+  if (n.includes('dinde') || (n.includes('christmas') && n.includes('turkey'))) return '/xquisite-christmas/christmas-table-hero.jpg';
+  if (n.includes('adìẹ') || n.includes('adie')) return '/xquisite-dishes/adie-odun.jpg';
+  if (n.includes('pigs in a blanket')) return '/xquisite-dishes/pigs-in-a-blanket.jpg';
+  if (n.includes('brioche')) return '/xquisite-dishes/brioche-butter.jpg';
+  if (n.includes('gravy')) return '/xquisite-dishes/gravy.jpg';
+  if (n.includes('pepper sauce')) return '/xquisite-dishes/pepper-sauce.jpg';
+  if (n.includes('corn on the cob')) return '/xquisite-dishes/corn-on-the-cob.jpg';
+  if (n.includes('french fries')) return '/xquisite-dishes/french-fries.jpg';
+  if (n.includes('caesar')) return '/xquisite-dishes/caesar-salad.jpg';
+  if (n.includes('butternut')) return '/xquisite-dishes/butternut-squash-soup.jpg';
+  if (n.includes('mushroom') && n.includes('pie')) return '/xquisite-dishes/mushroom-leek-pie.jpg';
+  if (n.includes('mini chicken pie') || n.includes('meat pie')) return '/xquisite-dishes/mini-chicken-pies.jpg';
+  if (n.includes('prawn tempura')) return '/xquisite-dishes/prawn-tempura.jpg';
+  if (n.includes('prawn mayo')) return '/xquisite-dishes/prawn-mayo.jpg';
+  if (n.includes('prawn sauce')) return '/xquisite-dishes/prawn-sauce.jpg';
+  if (n.includes('spring roll')) return '/xquisite-dishes/chicken-spring-roll.jpg';
+  if (n.includes('satay')) return '/xquisite-dishes/chicken-satay.jpg';
+  if (n.includes('salt') && n.includes('rib')) return '/xquisite-dishes/salt-pepper-mini-spare-ribs.jpg';
+  if (n.includes('bbq') && n.includes('rib')) return '/xquisite-dishes/bbq-spare-ribs.jpg';
+  if (n.includes('sweet') && n.includes('sour')) return '/xquisite-dishes/sweet-and-sour-chicken.jpg';
+  if (n.includes('mongolian')) return '/xquisite-dishes/mongolian-beef.jpg';
+  if (n.includes('cupcake')) return '/xquisite-dishes/festive-cupcakes.jpg';
+  if (n.includes('strawberry') && n.includes('gateau')) return '/xquisite-dishes/strawberry-gateau.jpg';
+  if (n.includes('pineapple')) return '/xquisite-dishes/pineapple-upside-down-cake.jpg';
+  if (n.includes('chocolate')) return '/xquisite-dishes/chocolate-indulgence-cake.jpg';
+  if (n.includes('crumble')) return '/xquisite-food/apple-blackberry-crumble.jpg';
+  if (n.includes('snail')) return '/xquisite-dishes/peppered-jumbo-snails.jpg';
+  if (n.includes('kebab')) return '/xquisite-dishes/goatmeat-kebab.jpg';
+  if (n.includes('eja osan')) return '/xquisite-dishes/eja-osan.jpg';
+  if (n.includes('moi moi') || n.includes('moin moin')) return '/xquisite-dishes/moi-moi.jpg';
+  if (n.includes('meatball')) return '/xquisite-dishes/meatballs.jpg';
+  if (n.includes('pounded yam') && !n.includes('efo')) return '/xquisite-dishes/pounded-yam.jpg';
+  if (n.includes('elegusi') || n.includes('egusi')) return '/xquisite-dishes/efo-elegusi-pounded-yam.jpg';
+  if (n.includes('steamed efo') || (n.includes('efo') && n.includes('mushroom'))) return '/xquisite-dishes/steamed-efo-riro-veg.jpg';
+  if (n.includes('efo')) return '/xquisite-food/efo-riro-pounded-yam.jpg';
+  if (n.includes('cabbage')) return '/xquisite-dishes/stir-fried-cabbage.jpg';
+  if (n.includes('steamed veg')) return '/xquisite-dishes/steamed-vegetables.jpg';
+  if (n.includes('coconut')) return '/xquisite-dishes/special-coconut-fried-rice.jpg';
+  if (n.includes('peppered turkey')) return '/xquisite-dishes/peppered-turkey.jpg';
+  if (n.includes('stewed chicken')) return '/xquisite-dishes/stewed-chicken.jpg';
+  if (n.includes('pomo') || n.includes('beef stew')) return '/xquisite-dishes/beef-stew-pomo-egg.jpg';
+  if (n.includes('chicken wing')) return '/xquisite-dishes/chicken-wings.jpg';
+  if (n.includes('drumstick')) return '/xquisite-dishes/micro-mini-drumsticks.jpg';
+  if (n.includes('quarter') && n.includes('chicken')) return '/xquisite-dishes/quarter-slow-roasted-chicken.jpg';
   if (n.includes('goat') && n.includes('pepper soup')) return '/xquisite-food/goat-meat-pepper-soup.jpg';
   if (n.includes('fish') && n.includes('pepper soup')) return '/xquisite-food/fish-pepper-soup.jpg';
   if (n.includes('chicken') && n.includes('pepper soup')) return '/xquisite-food/chicken-pepper-soup.jpg';
-  if (n.includes('efo') || n.includes('poundo') || n.includes('pounded yam') || n.includes('amala')) return '/xquisite-food/efo-riro-pounded-yam.jpg';
-  if (n.includes('ofada') || n.includes('ayamashe') || n.includes('ayamase') || n.includes('snail')) return '/xquisite-food/ofada-ayamashe.jpg';
-  if (n.includes('ewa') || n.includes('plantain')) return '/xquisite-food/ewa-agoyin-plantain.jpg';
-  if (n.includes('yam pottage') || n.includes('stew')) return '/xquisite-food/yam-pottage-fish.jpg';
-  if (n.includes('salmon') || n.includes('eja')) return '/xquisite-food/grilled-salmon-veg.jpg';
-  if (n.includes('shrimp') || n.includes('tempura') || n.includes('prawn mayo')) return '/xquisite-food/shrimp-cocktail.jpg';
-  if (n.includes('fettuccine') || n.includes('pasta') || n.includes('prawn sauce')) return '/xquisite-food/creamy-prawn-pasta.jpg';
-  if (n.includes('noodle') || n.includes('coconut') || n.includes('spring roll') || n.includes('sweet and sour')) return '/xquisite-food/noodles-fried-rice-prawns.jpg';
-  if (n.includes('chinese') || n.includes('special fried') || n.includes('mongolian')) return '/xquisite-food/chinese-fried-rice.jpg';
-  if (n.includes('jollof') || n.includes('moi')) return '/xquisite-food/jollof-fried-rice-platter.jpg';
-  if (n.includes('salad') || n.includes('cabbage') || n.includes('vegetable')) return '/xquisite-food/vegetable-salad-display.jpg';
-  if (n.includes('oxtail') || n.includes('ribs') || n.includes('leg of lamb') || n.includes('meatball')) return '/xquisite-food/braised-lamb-roast-veg.jpg';
+  if (n.includes('ofada') || n.includes('ayamashe') || n.includes('ayamase')) return '/xquisite-food/ofada-ayamashe.jpg';
+  if (n.includes('ewa')) return '/xquisite-food/ewa-agoyin-plantain.jpg';
+  if (n.includes('plantain')) return '/xquisite-dishes/fried-plantain.jpg';
+  if (n.includes('yam pottage')) return '/xquisite-food/yam-pottage-fish.jpg';
+  if (n.includes('salmon')) return '/xquisite-food/grilled-salmon-veg.jpg';
+  if (n.includes('shrimp')) return '/xquisite-food/shrimp-cocktail.jpg';
+  if (n.includes('fettuccine') || n.includes('pasta')) return '/xquisite-food/creamy-prawn-pasta.jpg';
+  if (n.includes('noodle')) return '/xquisite-food/noodles-fried-rice-prawns.jpg';
+  if (n.includes('chinese') || n.includes('special fried')) return '/xquisite-food/chinese-fried-rice.jpg';
+  if (n.includes('local jollof')) return '/xquisite-dishes/local-jollof-rice.jpg';
+  if (n.includes('jollof')) return '/xquisite-food/jollof-fried-rice-platter.jpg';
+  if (n.includes('salad')) return '/xquisite-food/vegetable-salad-display.jpg';
+  if (n.includes('oxtail') || n.includes('leg of lamb')) return '/xquisite-food/braised-lamb-roast-veg.jpg';
   if (n.includes('lamb') || n.includes('gratin')) return '/xquisite-food/lamb-potato-gratin.jpg';
-  if (n.includes('chicken') || n.includes('adìẹ') || n.includes('adie') || n.includes('drumstick') || n.includes('wing')) return '/xquisite-food/roast-chicken-trimmings.jpg';
+  if (n.includes('chicken')) return '/xquisite-food/roast-chicken-trimmings.jpg';
   return '/xquisite-food/jollof-fried-rice-platter.jpg';
 };
 
