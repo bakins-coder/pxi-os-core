@@ -22,12 +22,18 @@ import {
   ArrowRight,
   Loader2,
   Info,
-  Printer
+  Printer,
+  ChevronLeft,
+  ChevronRight,
+  Snowflake,
+  Utensils
 } from 'lucide-react';
 import {
   XQUISITE_CHRISTMAS_MENU,
   CHRISTMAS_MENU_SECTIONS,
-  ChristmasMenuItem
+  CHRISTMAS_SHOWCASE_SLIDES,
+  ChristmasMenuItem,
+  resolveXquisiteFoodImage
 } from '../data/christmasMenu';
 import { supabase } from '../services/supabase';
 import { NAIRA_SYMBOL } from '../utils/finance';
@@ -112,6 +118,24 @@ export const ChristmasShopMenu: React.FC = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedOrder, setSubmittedOrder] = useState<SubmittedOrder | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Festive Signature Food Carousel state
+  const [carouselIdx, setCarouselIdx] = useState(0);
+  const [isCarouselPaused, setIsCarouselPaused] = useState(false);
+
+  useEffect(() => {
+    if (isCarouselPaused) return;
+    const timer = setInterval(() => {
+      setCarouselIdx((prev) => (prev + 1) % CHRISTMAS_SHOWCASE_SLIDES.length);
+    }, 5500);
+    return () => clearInterval(timer);
+  }, [isCarouselPaused]);
+
+  const activeSlide = CHRISTMAS_SHOWCASE_SLIDES[carouselIdx];
+  const handlePrevSlide = () =>
+    setCarouselIdx((prev) => (prev - 1 + CHRISTMAS_SHOWCASE_SLIDES.length) % CHRISTMAS_SHOWCASE_SLIDES.length);
+  const handleNextSlide = () =>
+    setCarouselIdx((prev) => (prev + 1) % CHRISTMAS_SHOWCASE_SLIDES.length);
 
   // Fetch live Xquisite bank accounts from Supabase public RPC
   useEffect(() => {
@@ -426,26 +450,65 @@ export const ChristmasShopMenu: React.FC = () => {
         </div>
       </header>
 
-      {/* Hero Banner */}
-      <section className="relative overflow-hidden border-b border-[#EAE0D2] bg-gradient-to-b from-[#FAF3E8] to-[#FCF9F4]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14 text-center relative z-10">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#7A1F2B]/10 border border-[#7A1F2B]/20 text-[#7A1F2B] text-[11px] font-black uppercase tracking-[0.2em] mb-4">
-            <Sparkles size={13} /> Festive Catering Collection
+      {/* Festive Christmas Hero Banner with Editorial Backdrop */}
+      <section className="relative overflow-hidden border-b border-[#3D151B]">
+        {/* Full-bleed Christmas Feast Photography */}
+        <img
+          src="/xquisite-christmas/christmas-table-hero.jpg"
+          alt="Xquisite Christmas Feast Table"
+          className="absolute inset-0 w-full h-full object-cover object-center scale-105"
+        />
+        {/* Warm Festive Burgundy-Mahogany Scrim */}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#2B0C11]/80 via-[#3D1219]/75 to-[#1F0B0E]/90" />
+
+        {/* Subtle Decorative Festive Holly & Gold Corner Accents */}
+        <svg
+          className="pointer-events-none absolute -top-4 -left-4 w-44 h-44 text-[#2E6B47]/45 hidden sm:block"
+          viewBox="0 0 200 200"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path d="M15 20 C60 15, 95 45, 115 90 C75 85, 35 65, 15 20 Z" fill="currentColor" />
+          <path d="M25 65 C65 55, 105 70, 140 105 C95 115, 55 100, 25 65 Z" fill="currentColor" opacity="0.8" />
+          <path d="M60 10 C95 25, 125 55, 145 95 C115 80, 85 50, 60 10 Z" fill="currentColor" opacity="0.65" />
+          <circle cx="52" cy="48" r="8" fill="#D93848" />
+          <circle cx="67" cy="40" r="7" fill="#E64A5A" />
+          <circle cx="63" cy="57" r="6.5" fill="#C42535" />
+          <circle cx="118" cy="76" r="4" fill="#F5D08A" opacity="0.85" />
+        </svg>
+        <svg
+          className="pointer-events-none absolute -top-4 -right-4 w-44 h-44 text-[#2E6B47]/45 hidden sm:block -scale-x-100"
+          viewBox="0 0 200 200"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path d="M15 20 C60 15, 95 45, 115 90 C75 85, 35 65, 15 20 Z" fill="currentColor" />
+          <path d="M25 65 C65 55, 105 70, 140 105 C95 115, 55 100, 25 65 Z" fill="currentColor" opacity="0.8" />
+          <path d="M60 10 C95 25, 125 55, 145 95 C115 80, 85 50, 60 10 Z" fill="currentColor" opacity="0.65" />
+          <circle cx="52" cy="48" r="8" fill="#D93848" />
+          <circle cx="67" cy="40" r="7" fill="#E64A5A" />
+          <circle cx="63" cy="57" r="6.5" fill="#C42535" />
+          <circle cx="118" cy="76" r="4" fill="#F5D08A" opacity="0.85" />
+        </svg>
+
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-11 sm:py-16 text-center relative z-10">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#F5D08A]/15 backdrop-blur-md border border-[#F5D08A]/40 text-[#F8DCA4] text-[11px] font-black uppercase tracking-[0.22em] mb-4 shadow-sm">
+            <Snowflake size={13} /> Season&apos;s Greetings · Festive Catering Collection <Sparkles size={13} />
           </div>
           <h1
-            className="text-3xl sm:text-5xl font-serif font-bold tracking-tight text-[#2B1B18] mb-3"
+            className="text-3xl sm:text-5xl lg:text-6xl font-serif font-bold tracking-tight text-white mb-3 drop-shadow-md"
             style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif' }}
           >
             The Xquisite Christmas Menu
           </h1>
-          <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto leading-relaxed">
-            <strong className="text-[#7A1F2B]">Every dish serves 10.</strong> Curate your festive
-            table below, review your shopping basket, and complete your order directly via bank
-            transfer to Xquisite Cuisine.
+          <p className="text-sm sm:text-base text-[#F7ECE0]/90 max-w-2xl mx-auto leading-relaxed">
+            <strong className="text-[#F5D08A]">Every dish serves 10.</strong> Curate your festive
+            table with signature dishes from Xquisite&apos;s kitchen, review your shopping basket,
+            and complete payment effortlessly via bank transfer.
           </p>
 
           {/* Search Input */}
-          <div className="max-w-xl mx-auto mt-6 relative">
+          <div className="max-w-xl mx-auto mt-7 relative">
             <Search
               size={18}
               className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
@@ -455,17 +518,162 @@ export const ChristmasShopMenu: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search turkey, lamb, jollof, snails, desserts..."
-              className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-white border border-[#DFD2C0] text-sm font-medium text-slate-800 placeholder:text-slate-400 shadow-sm focus:border-[#7A1F2B] focus:ring-2 focus:ring-[#7A1F2B]/15 outline-none transition-all"
+              className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-white/95 backdrop-blur border border-[#F5D08A]/40 text-sm font-medium text-slate-900 placeholder:text-slate-400 shadow-xl focus:border-[#F5D08A] focus:ring-2 focus:ring-[#F5D08A]/35 outline-none transition-all"
             />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
               >
                 <X size={16} />
               </button>
             )}
           </div>
+        </div>
+      </section>
+
+      {/* Signature Xquisite Food Carousel */}
+      <section
+        className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-4"
+        onMouseEnter={() => setIsCarouselPaused(true)}
+        onMouseLeave={() => setIsCarouselPaused(false)}
+      >
+        <div className="flex items-center justify-between mb-3.5">
+          <div className="flex items-center gap-2">
+            <span className="w-7 h-7 rounded-full bg-[#7A1F2B] text-[#F5D08A] flex items-center justify-center shadow-sm">
+              <Utensils size={14} />
+            </span>
+            <div>
+              <h2 className="text-sm sm:text-base font-black uppercase tracking-wider text-[#2B1B18]">
+                Taste of Xquisite · Festive Showcase
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Real dishes crafted in our kitchen — click any highlight to add directly to your basket
+              </p>
+            </div>
+          </div>
+          <div className="hidden sm:flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrevSlide}
+              aria-label="Previous dish"
+              className="w-9 h-9 rounded-full bg-white border border-[#E2D6C5] hover:border-[#7A1F2B] text-slate-700 hover:text-[#7A1F2B] flex items-center justify-center shadow-sm transition-all"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={handleNextSlide}
+              aria-label="Next dish"
+              className="w-9 h-9 rounded-full bg-white border border-[#E2D6C5] hover:border-[#7A1F2B] text-slate-700 hover:text-[#7A1F2B] flex items-center justify-center shadow-sm transition-all"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Main Carousel Frame */}
+        <div className="relative rounded-3xl overflow-hidden shadow-xl border border-[#E5D9C7] bg-[#241310] h-[300px] sm:h-[360px]">
+          <img
+            key={activeSlide.id}
+            src={activeSlide.image}
+            alt={activeSlide.title}
+            className="w-full h-full object-cover object-center transition-all duration-700"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#1A0B0D]/90 via-[#1A0B0D]/55 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#1A0B0D]/85 via-transparent to-transparent" />
+
+          {/* Slide Content Overlay */}
+          <div className="absolute inset-0 p-6 sm:p-9 flex flex-col justify-end sm:justify-center max-w-xl">
+            <div className="inline-flex items-center gap-1.5 self-start px-3 py-1 rounded-full bg-[#214E34]/90 border border-[#68B084]/40 text-[#E8F8EE] text-[10px] font-black uppercase tracking-widest mb-2.5 shadow">
+              <Sparkles size={11} /> {activeSlide.badge}
+            </div>
+            <h3
+              className="text-2xl sm:text-4xl font-serif font-bold text-white leading-tight drop-shadow"
+              style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif' }}
+            >
+              {activeSlide.title}
+            </h3>
+            <p className="text-xs sm:text-sm text-[#F4E9DC]/90 mt-2 leading-relaxed line-clamp-2 sm:line-clamp-3">
+              {activeSlide.subtitle}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <span className="px-3.5 py-2 rounded-xl bg-[#F5D08A] text-[#2B1B18] font-black text-xs sm:text-sm shadow">
+                {activeSlide.priceLabel}
+              </span>
+              {(() => {
+                const linkedItem = XQUISITE_CHRISTMAS_MENU.find((m) => m.id === activeSlide.menuItemId);
+                if (!linkedItem) return null;
+                const sel = resolveItemSelection(linkedItem);
+                const inQty = getBasketQty(sel.key);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => addToBasket(linkedItem)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#7A1F2B] hover:bg-[#962837] text-white font-bold text-xs sm:text-sm shadow-lg transition-all active:scale-95"
+                  >
+                    <Plus size={15} />
+                    {inQty > 0 ? `Add Another (${inQty} in Basket)` : 'Add to Basket'}
+                  </button>
+                );
+              })()}
+            </div>
+          </div>
+
+          {/* Mobile Prev/Next Floating Arrows */}
+          <button
+            type="button"
+            onClick={handlePrevSlide}
+            aria-label="Previous dish"
+            className="sm:hidden absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 backdrop-blur text-white flex items-center justify-center"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={handleNextSlide}
+            aria-label="Next dish"
+            className="sm:hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 backdrop-blur text-white flex items-center justify-center"
+          >
+            <ChevronRight size={16} />
+          </button>
+
+          {/* Pagination Dots */}
+          <div className="absolute bottom-3.5 right-4 flex items-center gap-1.5">
+            {CHRISTMAS_SHOWCASE_SLIDES.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setCarouselIdx(idx)}
+                aria-label={`View ${s.title}`}
+                className={`h-2 rounded-full transition-all ${
+                  idx === carouselIdx ? 'w-7 bg-[#F5D08A]' : 'w-2 bg-white/45 hover:bg-white/75'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Interactive Dish Thumbnail Strip */}
+        <div className="mt-3 grid grid-cols-7 gap-2">
+          {CHRISTMAS_SHOWCASE_SLIDES.map((s, idx) => (
+            <button
+              key={`thumb-${s.id}`}
+              type="button"
+              onClick={() => setCarouselIdx(idx)}
+              className={`group relative rounded-xl overflow-hidden aspect-[16/10] border-2 transition-all ${
+                idx === carouselIdx
+                  ? 'border-[#7A1F2B] ring-2 ring-[#7A1F2B]/25 scale-[1.02]'
+                  : 'border-transparent opacity-70 hover:opacity-100'
+              }`}
+              title={s.title}
+            >
+              <img src={s.image} alt={s.title} className="w-full h-full object-cover" />
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-1.5 py-1 hidden md:block">
+                <p className="text-[9px] font-bold text-white truncate">{s.title}</p>
+              </div>
+            </button>
+          ))}
         </div>
       </section>
 
@@ -534,88 +742,116 @@ export const ChristmasShopMenu: React.FC = () => {
                   const qty = getBasketQty(sel.key);
                   const isInBasket = qty > 0;
 
+                  const cardImage = item.image || resolveXquisiteFoodImage(item.name, item.section);
+
                   return (
                     <div
                       key={item.id}
-                      className={`group rounded-2xl p-5 bg-white border transition-all flex flex-col justify-between ${
+                      className={`group rounded-2xl overflow-hidden bg-white border transition-all flex flex-col justify-between ${
                         isInBasket
-                          ? 'border-[#7A1F2B] ring-2 ring-[#7A1F2B]/15 shadow-md'
-                          : 'border-[#EAE0D2] hover:border-[#C86D2D]/60 shadow-sm hover:shadow-md'
+                          ? 'border-[#7A1F2B] ring-2 ring-[#7A1F2B]/20 shadow-lg'
+                          : 'border-[#EAE0D2] hover:border-[#C86D2D]/60 shadow-sm hover:shadow-xl'
                       }`}
                     >
                       <div>
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            {item.subSection && (
-                              <span className="inline-block text-[10px] font-black uppercase tracking-widest text-[#C86D2D] mb-1">
-                                {item.subSection}
+                        {/* Dish Food Photography Header */}
+                        <div className="relative h-44 w-full overflow-hidden bg-[#2B1B18]">
+                          <img
+                            src={cardImage}
+                            alt={item.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15" />
+
+                          {/* Top-left Festive / Selected Badge */}
+                          <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                            {isInBasket ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider shadow">
+                                <Check size={11} /> In Basket ({qty})
                               </span>
-                            )}
-                            <h3 className="text-base font-bold text-[#2B1B18] leading-snug">
-                              {item.name}
-                            </h3>
-                            {item.subtitle && (
-                              <p className="text-[11px] font-semibold text-[#7A1F2B]/80 italic mt-0.5">
-                                [{item.subtitle}]
-                              </p>
-                            )}
+                            ) : item.featured ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#214E34]/90 text-[#F5D08A] text-[10px] font-black uppercase tracking-wider shadow">
+                                <Sparkles size={10} /> Festive Favourite
+                              </span>
+                            ) : null}
                           </div>
-                          <div className="text-right shrink-0">
+
+                          {/* Top-right Price Pill */}
+                          <div className="absolute top-3 right-3">
                             {sel.price !== null ? (
-                              <span className="inline-block px-2.5 py-1 rounded-lg bg-[#FAF3E8] text-[#7A1F2B] font-black text-sm">
+                              <span className="inline-block px-3 py-1 rounded-full bg-white/95 backdrop-blur text-[#7A1F2B] font-black text-xs sm:text-sm shadow-md">
                                 {NAIRA_SYMBOL}
                                 {sel.price.toLocaleString()}
                               </span>
                             ) : (
-                              <span className="inline-block px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[10px] uppercase tracking-wider">
+                              <span className="inline-block px-2.5 py-1 rounded-full bg-amber-100/95 backdrop-blur text-amber-900 font-bold text-[10px] uppercase tracking-wider shadow-md">
                                 Price on Request
                               </span>
                             )}
                           </div>
+
+                          {/* Bottom-left Sub-section / Serves Label */}
+                          <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between">
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-white/90 drop-shadow">
+                              {item.subSection || item.servesLabel || 'Serves 10'}
+                            </span>
+                          </div>
                         </div>
 
-                        <p className="text-xs text-slate-600 leading-relaxed mt-2.5">
-                          {item.description}
-                        </p>
-
-                        {/* Variant selector (e.g., Peppered Jumbo Snails sizes) */}
-                        {item.variants && item.variants.length > 0 && (
-                          <div className="mt-3.5 pt-3 border-t border-slate-100">
-                            <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1.5">
-                              Select Size
+                        <div className="p-4 sm:p-5">
+                          <h3 className="text-base font-bold text-[#2B1B18] leading-snug">
+                            {item.name}
+                          </h3>
+                          {item.subtitle && (
+                            <p className="text-[11px] font-semibold text-[#7A1F2B]/80 italic mt-0.5">
+                              [{item.subtitle}]
                             </p>
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {item.variants.map((v) => {
-                                const isChosen =
-                                  (selectedVariants[item.id] || item.variants![0].id) === v.id;
-                                return (
-                                  <button
-                                    key={v.id}
-                                    type="button"
-                                    onClick={() =>
-                                      setSelectedVariants((prev) => ({ ...prev, [item.id]: v.id }))
-                                    }
-                                    className={`px-2 py-1.5 rounded-xl text-[11px] font-bold border transition-all text-center ${
-                                      isChosen
-                                        ? 'bg-[#7A1F2B] text-white border-[#7A1F2B]'
-                                        : 'bg-[#FCF9F4] text-slate-700 border-[#E5D9C7] hover:border-[#7A1F2B]/40'
-                                    }`}
-                                  >
-                                    <div>{v.label}</div>
-                                    <div className="text-[10px] opacity-90">
-                                      {NAIRA_SYMBOL}
-                                      {(v.price / 1000).toFixed(0)}k
-                                    </div>
-                                  </button>
-                                );
-                              })}
+                          )}
+
+                          <p className="text-xs text-slate-600 leading-relaxed mt-2">
+                            {item.description}
+                          </p>
+
+                          {/* Variant selector (e.g., Peppered Jumbo Snails sizes) */}
+                          {item.variants && item.variants.length > 0 && (
+                            <div className="mt-3.5 pt-3 border-t border-slate-100">
+                              <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1.5">
+                                Select Size
+                              </p>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {item.variants.map((v) => {
+                                  const isChosen =
+                                    (selectedVariants[item.id] || item.variants![0].id) === v.id;
+                                  return (
+                                    <button
+                                      key={v.id}
+                                      type="button"
+                                      onClick={() =>
+                                        setSelectedVariants((prev) => ({ ...prev, [item.id]: v.id }))
+                                      }
+                                      className={`px-2 py-1.5 rounded-xl text-[11px] font-bold border transition-all text-center ${
+                                        isChosen
+                                          ? 'bg-[#7A1F2B] text-white border-[#7A1F2B]'
+                                          : 'bg-[#FCF9F4] text-slate-700 border-[#E5D9C7] hover:border-[#7A1F2B]/40'
+                                      }`}
+                                    >
+                                      <div>{v.label}</div>
+                                      <div className="text-[10px] opacity-90">
+                                        {NAIRA_SYMBOL}
+                                        {(v.price / 1000).toFixed(0)}k
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             </div>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
 
                       {/* Card Footer Actions */}
-                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold text-slate-400">
                           {item.servesLabel || 'Serves 10'}
                         </span>
@@ -661,25 +897,34 @@ export const ChristmasShopMenu: React.FC = () => {
           ))
         )}
 
-        {/* Direct Bank Transfer Info Strip */}
-        <section className="rounded-3xl bg-white border border-[#E5D9C7] p-6 sm:p-8 shadow-sm">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-[#7A1F2B]/10 text-[#7A1F2B] flex items-center justify-center shrink-0">
-                <Building2 size={22} />
+        {/* Direct Bank Transfer Info Strip with Festive Banner */}
+        <section className="rounded-3xl overflow-hidden bg-white border border-[#E5D9C7] shadow-md">
+          <div className="relative h-28 sm:h-32 overflow-hidden bg-[#241310]">
+            <img
+              src="/xquisite-christmas/christmas-desserts-feast.jpg"
+              alt="Xquisite Festive Desserts"
+              className="w-full h-full object-cover object-center opacity-75"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#2B0C11]/90 via-[#2B0C11]/70 to-[#214E34]/65" />
+            <div className="absolute inset-0 px-6 sm:px-8 flex items-center gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#F5D08A] text-[#2B1B18] flex items-center justify-center shrink-0 shadow-lg">
+                <Building2 size={24} />
               </div>
               <div>
-                <h3 className="text-base sm:text-lg font-bold text-[#2B1B18]">
+                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#F5D08A]">
+                  Seamless Festive Ordering
+                </p>
+                <h3 className="text-lg sm:text-xl font-serif font-bold text-white">
                   Pay Easily by Bank Transfer
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Select your festive dishes, confirm your basket, and transfer directly to Xquisite
-                  Cuisine.
+                <p className="text-xs text-[#F4E9DC]/90">
+                  Select your festive dishes, confirm your basket, and transfer directly to Xquisite Cuisine.
                 </p>
               </div>
             </div>
           </div>
 
+          <div className="p-6 sm:p-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {bankAccounts.map((acc) => (
               <div
@@ -712,6 +957,7 @@ export const ChristmasShopMenu: React.FC = () => {
                 </button>
               </div>
             ))}
+          </div>
           </div>
         </section>
       </main>

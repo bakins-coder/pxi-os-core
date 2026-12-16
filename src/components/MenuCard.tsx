@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { InventoryItem } from '../types';
 import { CheckCircle2, Info, X, Minus, Plus } from 'lucide-react';
 import { NAIRA_SYMBOL } from '../utils/finance';
+import { resolveXquisiteFoodImage } from '../data/christmasMenu';
 
 interface MenuCardProps {
     item: InventoryItem;
@@ -34,7 +35,7 @@ export const MenuCard = ({ item, qty, guestCount, updateQty }: MenuCardProps) =>
             {/* Image Area */}
             <div className="h-28 md:h-24 w-full relative overflow-hidden bg-slate-50 shrink-0">
                 <img
-                    src={item.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=800'}
+                    src={item.image || resolveXquisiteFoodImage(item.name, item.category)}
                     className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000"
                     alt={item.name}
                 />

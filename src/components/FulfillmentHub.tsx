@@ -3931,9 +3931,12 @@ const StandardOrderModal = ({ onClose, onFinalize, vertical, industryConfig }: {
 };
 
 const CATERING_BGS = [
-   '/banquet_table.png',
-   '/catering_delicacies.png',
-   '/catering_banquet.png'
+   '/xquisite-food/jollof-fried-rice-platter.jpg',
+   '/xquisite-food/lamb-potato-gratin.jpg',
+   '/xquisite-food/ofada-ayamashe.jpg',
+   '/xquisite-food/braised-lamb-roast-veg.jpg',
+   '/xquisite-food/apple-blackberry-crumble.jpg',
+   '/xquisite-christmas/christmas-table-hero.jpg'
 ];
 
 export const FulfillmentHub = ({ vertical }: { vertical?: IndustryType }) => {
